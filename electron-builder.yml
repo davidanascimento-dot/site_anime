@@ -1,0 +1,30 @@
+appId: com.mangahub.app
+productName: Mangahub
+
+# See https://github.com/electron-userland/electron-builder/blob/master/docs/mac.md#codesigning
+mac:
+  notarize: false
+
+win:
+  artifactName: Mangahub Setup ${version}.exe
+  target: [
+    {
+      target: 'portable',
+      arch: ['x64']
+    }
+  ]
+
+files:
+  - '.output/**/*'
+  - 'src/electron-main.js'
+  - '!node_modules/.cache/**'
+  - '!node_modules/.package-lock.json'
+
+extraFiles:
+  - from: '**/*'
+    to: '.'
+    filter:
+      - '!node_modules/**'
+      - '!**.{log,md}'
+      - '!**.packlist'
+      - '!**/*.spec.*'

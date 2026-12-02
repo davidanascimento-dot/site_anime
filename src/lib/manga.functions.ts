@@ -1,0 +1,665 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { createServerFn } from "@tanstack/react-start";
+import {
+  chapterCoverage,
+  chapterNumberKey,
+  findChapterGaps,
+  portugueseChapters,
+} from "./manga-chapters";
+import type { ChapterCoverage, ChapterGap, ChapterItem } from "./manga-chapters";
+export type { ChapterCoverage, ChapterGap, ChapterItem } from "./manga-chapters";
+
+const API = "https://api.mangadex.org";
+const USER_AGENT = "manga-portal/1.0 (+https://mangahub.local)";
+
+export type MangaSummary = {
+  id: string;
+  title: string;
+  altTitle: string | null;
+  description: string;
+  cover: string | null;
+  authors: string[];
+  artists: string[];
+  year: number | null;
+  status: string | null;
+  demographic: string | null;
+  contentRating: string | null;
+  tags: string[];
+  originalLanguage: string | null;
+  lastChapter: string | null;
+  links: Record<string, string>;
+};
+
+type Rel = { id: string; type: string; attributes?: Record<string, unknown> };
+
+const ALL_RATINGS = ["safe", "suggestive", "erotica"] as const;
+const RATINGS_QUERY = ALL_RATINGS.map((rating) => `&contentRating[]=${rating}`).join("");
+const PT_LANGUAGES = "&translatedLanguage[]=pt-br&translatedLanguage[]=pt";
+const COVER_INCLUDES = "&includes[]=cover_art&includes[]=author&includes[]=artist";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeUuid(value: unknown): string | null {
+  return typeof value === "string" && UUID_RE.test(value) ? value : null;
+}
+
+function pickLocalized(map: Record<string, string> | undefined | null): string {
+  if (!map) return "";
+  return (
+    map["pt-br"] ??
+    map["pt"] ??
+    map["en"] ??
+    map["ja-ro"] ??
+    map["ja"] ??
+    Object.values(map)[0] ??
+    ""
+  );
+}
+
+function coverUrl(mangaId: string, fileName: string | undefined): string | null {
+  if (!fileName) return null;
+  const raw = `https://uploads.mangadex.org/covers/${mangaId}/${fileName}.512.jpg`;
+  return `/api/public/img?url=${encodeURIComponent(raw)}`;
+}
+
+function mapManga(item: {
+  id: string;
+  attributes: Record<string, any>;
+  relationships?: Rel[];
+}): MangaSummary {
+  const a = item.attributes ?? {};
+  const rels = item.relationships ?? [];
+  const cover = rels.find((r) => r.type === "cover_art");
+  const altTitles: Record<string, string>[] = a["altTitles"] ?? [];
+  const altMap: Record<string, string> = Object.assign({}, ...altTitles);
+
+  return {
+    id: item.id,
+    title: pickLocalized(a["title"]) || pickLocalized(altMap) || "Sem título",
+    altTitle: altMap["ja"] ?? altMap["en"] ?? null,
+    description: pickLocalized(a["description"]),
+    cover: coverUrl(item.id, cover?.attributes?.["fileName"] as string | undefined),
+    authors: rels
+      .filter((r) => r.type === "author")
+      .map((r) => (r.attributes?.["name"] as string) ?? "")
+      .filter(Boolean),
+    artists: rels
+      .filter((r) => r.type === "artist")
+      .map((r) => (r.attributes?.["name"] as string) ?? "")
+      .filter(Boolean),
+    year: a["year"] ?? null,
+    status: a["status"] ?? null,
+    demographic: a["publicationDemographic"] ?? null,
+    contentRating: a["contentRating"] ?? null,
+    tags: (a["tags"] ?? []).map((t: any) => pickLocalized(t?.attributes?.name)).filter(Boolean),
+    originalLanguage: a["originalLanguage"] ?? null,
+    lastChapter: a["lastChapter"] || null,
+    links: a["links"] ?? {},
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cache em memória com TTL. Evita repetir a mesma consulta a cada navegação e
+// reduz o risco de 429 (limite de requisições da MangaDex).
+// ---------------------------------------------------------------------------
+const cache = new Map<string, { t: number; v: unknown }>();
+
+async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < ttlMs) return hit.v as T;
+  const value = await load();
+  cache.set(key, { t: Date.now(), v: value });
+  if (cache.size > 400) {
+    const oldest = [...cache.entries()].sort((a, b) => a[1].t - b[1].t)[0];
+    if (oldest) cache.delete(oldest[0]);
+  }
+  return value;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function mdFetch(path: string, options: { timeoutMs?: number; retries?: number } = {}) {
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const retries = options.retries ?? 2;
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(`${API}${path}`, {
+        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < retries) {
+          const retryAfter = Number(res.headers.get("retry-after")) || 1;
+          await sleep(Math.min(retryAfter, 5) * 1000 * (attempt + 1));
+          continue;
+        }
+      }
+
+      if (!res.ok) {
+        const detail = (await res.text()).slice(0, 200);
+        throw new Error(`MangaDex ${res.status}: ${detail}`);
+      }
+
+      return (await res.json()) as any;
+    } catch (error) {
+      if (attempt < retries) {
+        await sleep(400 * (attempt + 1));
+        continue;
+      }
+      throw error instanceof Error ? error : new Error("MangaDex indisponível");
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Busca
+// ---------------------------------------------------------------------------
+const VARIANT_SUFFIX =
+  /\s*(?:\(|\[)\s*(official|fan|digital)?\s*(colou?red|color|colorido)\s*(edition|version)?\s*(?:\)|\])\s*$/i;
+
+function baseTitle(title: string): string {
+  return title
+    .replace(VARIANT_SUFFIX, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function isVariantTitle(title: string): boolean {
+  return VARIANT_SUFFIX.test(title);
+}
+
+/**
+ * A MangaDex tem várias fichas para a mesma obra (normal, colorida, fan colored).
+ * A busca mostra uma única ficha por obra para não parecer que faltam capítulos.
+ */
+function dedupeSearchItems(items: MangaSummary[]): MangaSummary[] {
+  const byWork = new Map<string, MangaSummary>();
+  for (const item of items) {
+    const key = baseTitle(item.title) || item.id;
+    const existing = byWork.get(key);
+    if (!existing) {
+      byWork.set(key, item);
+      continue;
+    }
+    if (isVariantTitle(existing.title) && !isVariantTitle(item.title)) {
+      byWork.set(key, item);
+    }
+  }
+  return [...byWork.values()];
+}
+
+export const searchManga = createServerFn({ method: "GET" })
+  .inputValidator(
+    (input: { query: string; offset?: number; limit?: number; ratings?: string[] }) => ({
+      query: (input.query ?? "").slice(0, 120),
+      offset: Math.max(0, Math.min(input.offset ?? 0, 9900)),
+      limit: Math.min(Math.max(input.limit ?? 24, 1), 48),
+      ratings: (input.ratings ?? [...ALL_RATINGS]).filter((rating) =>
+        (ALL_RATINGS as readonly string[]).includes(rating),
+      ),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const q = data.query.trim();
+    const order = q ? "&order[relevance]=desc" : "&order[followedCount]=desc";
+    const ratings = (data.ratings.length ? data.ratings : ["safe"])
+      .map((rating) => `&contentRating[]=${rating}`)
+      .join("");
+
+    const path =
+      `/manga?limit=${data.limit}&offset=${data.offset}` +
+      `${q ? `&title=${encodeURIComponent(q)}` : ""}${order}${ratings}${COVER_INCLUDES}` +
+      `&hasAvailableChapters=true&availableTranslatedLanguage[]=pt-br&availableTranslatedLanguage[]=pt`;
+
+    const json = await cached(`search:${path}`, 2 * 60 * 1000, () => mdFetch(path));
+    const wantsDoujinshi = /doujinshi/i.test(q);
+    const mapped = (json.data as any[])
+      .map(mapManga)
+      .filter((item) => wantsDoujinshi || !item.tags.some((tag) => /doujinshi|fanbook/i.test(tag)));
+    const items = dedupeSearchItems(mapped);
+
+    return {
+      total: json.total as number,
+      offset: data.offset,
+      limit: data.limit,
+      hasMore: data.offset + (json.data as any[]).length < (json.total as number),
+      items,
+    };
+  });
+
+export const getManga = createServerFn({ method: "GET" })
+  .inputValidator((input: { id: string }) => {
+    const id = normalizeUuid(input.id);
+    if (!id) throw new Error("ID de obra inválido");
+    return { id };
+  })
+  .handler(async ({ data }) => {
+    const json = await cached(`manga:${data.id}`, 10 * 60 * 1000, () =>
+      mdFetch(`/manga/${data.id}?${COVER_INCLUDES.slice(1)}`),
+    );
+    return mapManga(json.data);
+  });
+
+// ---------------------------------------------------------------------------
+// Capítulos
+// ---------------------------------------------------------------------------
+type ChapterFeedResult = {
+  mangaId: string;
+  total: number;
+  offset: number;
+  items: ChapterItem[];
+  truncated: boolean;
+  gaps: ChapterGap[];
+  coverage: ChapterCoverage;
+  currentIndex: number;
+  previous: ChapterItem | null;
+  next: ChapterItem | null;
+};
+
+type ChapterMeta = {
+  id: string;
+  mangaId: string | null;
+  chapter: string | null;
+  volume: string | null;
+  title: string | null;
+  language: string;
+  pages: number;
+  publishedAt: string;
+  externalUrl: string | null;
+  group: string | null;
+  item: ChapterItem;
+};
+
+async function getChapterMeta(chapterId: string): Promise<ChapterMeta | null> {
+  try {
+    const json = await cached(`chapter:${chapterId}`, 10 * 60 * 1000, () =>
+      mdFetch(`/chapter/${chapterId}?includes[]=manga&includes[]=scanlation_group`),
+    );
+    const chapter = json?.data;
+    if (!chapter) return null;
+
+    const a = chapter.attributes ?? {};
+    const mangaRel = (chapter.relationships ?? []).find((r: Rel) => r.type === "manga");
+    const groupRel = (chapter.relationships ?? []).find((r: Rel) => r.type === "scanlation_group");
+    const group = (groupRel?.attributes?.["name"] as string) ?? null;
+
+    return {
+      id: chapter.id,
+      mangaId: mangaRel?.id ?? null,
+      chapter: a.chapter ?? null,
+      volume: a.volume ?? null,
+      title: a.title || null,
+      language: a.translatedLanguage ?? "pt-br",
+      pages: a.pages ?? 0,
+      publishedAt: a.readableAt ?? a.publishAt ?? "",
+      externalUrl: a.externalUrl ?? null,
+      group,
+      item: {
+        id: chapter.id,
+        chapter: a.chapter ?? null,
+        volume: a.volume ?? null,
+        title: a.title || null,
+        language: a.translatedLanguage ?? "pt-br",
+        pages: a.pages ?? 0,
+        publishedAt: a.readableAt ?? a.publishAt ?? "",
+        externalUrl: a.externalUrl ?? null,
+        group,
+        sourceIds: [chapter.id],
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getMangaAttributes(mangaId: string): Promise<Record<string, any> | null> {
+  try {
+    const json = await cached(`manga-raw:${mangaId}`, 10 * 60 * 1000, () =>
+      mdFetch(`/manga/${mangaId}`),
+    );
+    return json?.data?.attributes ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const VARIANT_RELATIONS = new Set(["colored", "alternate", "fan_colored", "monochrome"]);
+
+/**
+ * Encontra edições da mesma obra (normal, colorida, fan colored).
+ * Primeiro usa as relações oficiais da MangaDex; depois tenta pelo título.
+ */
+async function findRelatedIds(mangaId: string): Promise<string[]> {
+  const ids = new Set<string>();
+
+  try {
+    const relations = await cached(`relations:${mangaId}`, 10 * 60 * 1000, () =>
+      mdFetch(`/manga/${mangaId}/relation?includes[]=manga`),
+    );
+    for (const relation of relations?.data ?? []) {
+      const type = relation.attributes?.relation as string | undefined;
+      if (!type || !VARIANT_RELATIONS.has(type)) continue;
+      const manga = (relation.relationships ?? []).find((r: Rel) => r.type === "manga");
+      if (manga?.id && manga.id !== mangaId) ids.add(manga.id);
+    }
+  } catch {
+    // Relações são complementares; a lista principal continua válida.
+  }
+
+  try {
+    const attributes = await getMangaAttributes(mangaId);
+    if (attributes) {
+      const titleMap = (attributes["title"] ?? {}) as Record<string, string>;
+      const titles: string[] = [
+        ...Object.values(titleMap),
+        ...((attributes["altTitles"] ?? []) as Record<string, string>[]).flatMap((entry) =>
+          Object.values(entry),
+        ),
+      ].filter((title): title is string => typeof title === "string" && title.length > 0);
+
+      const bases = new Set(titles.map(baseTitle).filter(Boolean));
+      const primary = String(titleMap["en"] ?? Object.values(titleMap)[0] ?? "").replace(
+        VARIANT_SUFFIX,
+        "",
+      );
+      if (primary && bases.size) {
+        const query =
+          `/manga?limit=100&title=${encodeURIComponent(primary)}` +
+          `${RATINGS_QUERY}${PT_LANGUAGES}&hasAvailableChapters=true`;
+        const result = await cached(`variants:${mangaId}:${primary}`, 10 * 60 * 1000, () =>
+          mdFetch(query),
+        );
+
+        for (const candidate of result?.data ?? []) {
+          if (candidate.id === mangaId) continue;
+          const candidateTitles: string[] = Object.values(candidate.attributes?.title ?? {});
+          if (!candidateTitles.some((title) => bases.has(baseTitle(title)))) continue;
+
+          const tags = (candidate.attributes?.tags ?? [])
+            .map((tag: any) => pickLocalized(tag?.attributes?.name))
+            .join(" ");
+          if (/doujinshi|fanbook/i.test(tags)) continue;
+
+          ids.add(candidate.id);
+          if (ids.size >= 5) break;
+        }
+      }
+    }
+  } catch {
+    // Busca por título é apenas um complemento.
+  }
+
+  return [...ids].filter((id) => id !== mangaId).slice(0, 5);
+}
+
+async function fetchPortugueseFeed(id: string) {
+  const items: ChapterItem[] = [];
+  let total = 0;
+  let offset = 0;
+
+  for (let page = 0; page < 20; page++) {
+    const path =
+      `/manga/${id}/feed?limit=500&offset=${offset}` +
+      `&translatedLanguage[]=pt-br&translatedLanguage[]=pt` +
+      `&order[chapter]=asc&order[volume]=asc` +
+      `&includes[]=scanlation_group${RATINGS_QUERY}`;
+
+    const json = await mdFetch(path);
+    total = json.total as number;
+
+    for (const chapter of json.data as any[]) {
+      const a = chapter.attributes ?? {};
+      const group = (chapter.relationships ?? []).find(
+        (relation: Rel) => relation.type === "scanlation_group",
+      );
+      items.push({
+        id: chapter.id,
+        chapter: a.chapter ?? null,
+        volume: a.volume ?? null,
+        title: a.title || null,
+        language: a.translatedLanguage,
+        pages: a.pages ?? 0,
+        publishedAt: a.readableAt ?? a.publishAt ?? "",
+        externalUrl: a.externalUrl ?? null,
+        group: (group?.attributes?.["name"] as string) ?? null,
+        sourceIds: [chapter.id],
+      });
+    }
+
+    offset += (json.data as any[]).length;
+    if (offset >= total || (json.data as any[]).length === 0) break;
+  }
+
+  return { items, truncated: offset < total };
+}
+
+async function buildChapterFeed(mangaId: string): Promise<{
+  items: ChapterItem[];
+  truncated: boolean;
+  gaps: ChapterGap[];
+  coverage: ChapterCoverage;
+}> {
+  return cached(`feed-merged:${mangaId}`, 5 * 60 * 1000, async () => {
+    const related = await findRelatedIds(mangaId);
+    const ids = [mangaId, ...related];
+
+    const feeds = await Promise.all(
+      ids.map((id) =>
+        fetchPortugueseFeed(id).catch(() => ({ items: [] as ChapterItem[], truncated: false })),
+      ),
+    );
+
+    const items = portugueseChapters(feeds.flatMap((feed) => feed.items));
+    return {
+      items,
+      truncated: feeds.some((feed) => feed.truncated),
+      gaps: findChapterGaps(items),
+      coverage: chapterCoverage(items),
+    };
+  });
+}
+
+export const getChapters = createServerFn({ method: "GET" })
+  .inputValidator((input: { id?: string; chapterId?: string }) => ({
+    id: normalizeUuid(input.id),
+    chapterId: normalizeUuid(input.chapterId),
+  }))
+  .handler(async ({ data }): Promise<ChapterFeedResult> => {
+    let mangaId = data.id;
+    let meta: ChapterMeta | null = null;
+
+    if (data.chapterId) {
+      meta = await getChapterMeta(data.chapterId);
+      if (!meta) throw new Error("Capítulo não encontrado");
+      mangaId = mangaId ?? meta.mangaId;
+    }
+
+    if (!mangaId) throw new Error("Obra não informada");
+
+    const feed = await buildChapterFeed(mangaId);
+    const items = [...feed.items];
+    let currentIndex = -1;
+
+    if (data.chapterId) {
+      currentIndex = items.findIndex(
+        (item) => item.id === data.chapterId || item.sourceIds.includes(data.chapterId!),
+      );
+
+      // Alguns links antigos apontam para uma scan que foi unificada. Nesse caso
+      // localizamos pelo número do capítulo para não perder a navegação.
+      if (currentIndex < 0 && meta?.chapter) {
+        const key = chapterNumberKey(meta.chapter);
+        currentIndex = items.findIndex((item) => chapterNumberKey(item.chapter) === key);
+      }
+
+      // Se o capítulo nem consta no feed em português, ainda assim o incluímos
+      // para que "anterior/próximo" funcione a partir dele.
+      if (currentIndex < 0 && meta) {
+        items.push(meta.item);
+        items.sort((a, b) => {
+          const byChapter = (a.chapter ?? "").localeCompare(b.chapter ?? "", "pt-BR", {
+            numeric: true,
+          });
+          if (byChapter !== 0) return byChapter;
+          return (a.volume ?? "").localeCompare(b.volume ?? "", "pt-BR", {
+            numeric: true,
+          });
+        });
+        currentIndex = items.findIndex((item) => item.id === meta!.id);
+      }
+    }
+
+    return {
+      mangaId,
+      total: items.length,
+      offset: 0,
+      items,
+      truncated: feed.truncated,
+      gaps: feed.gaps,
+      coverage: chapterCoverage(items),
+      currentIndex,
+      previous: currentIndex > 0 ? (items[currentIndex - 1] ?? null) : null,
+      next:
+        currentIndex >= 0 && currentIndex + 1 < items.length
+          ? (items[currentIndex + 1] ?? null)
+          : null,
+    };
+  });
+
+export const getChapterPages = createServerFn({ method: "GET" })
+  .inputValidator((input: { chapterId: string }) => {
+    const chapterId = normalizeUuid(input.chapterId);
+    if (!chapterId) throw new Error("ID de capítulo inválido");
+    return { chapterId };
+  })
+  .handler(async ({ data }) => {
+    const meta = await getChapterMeta(data.chapterId);
+    if (!meta) throw new Error("Capítulo não encontrado");
+
+    if (meta.externalUrl) {
+      return {
+        externalUrl: meta.externalUrl,
+        pages: [] as string[],
+        pageCount: 0,
+        chapter: meta.chapter,
+        volume: meta.volume,
+        title: meta.title,
+        language: meta.language,
+        mangaId: meta.mangaId,
+      };
+    }
+
+    const home = await cached(`at-home:${data.chapterId}`, 5 * 60 * 1000, () =>
+      mdFetch(`/at-home/server/${data.chapterId}`),
+    );
+    const base = home.baseUrl as string;
+    const hash = home.chapter?.hash as string;
+
+    const dataFiles = (home.chapter?.data as string[] | undefined) ?? [];
+    const saverFiles = (home.chapter?.dataSaver as string[] | undefined) ?? [];
+    const useSaver = dataFiles.length === 0 && saverFiles.length > 0;
+    const files = useSaver ? saverFiles : dataFiles;
+    const folder = useSaver ? "data-saver" : "data";
+
+    return {
+      externalUrl: null,
+      pages: files.map(
+        (file) => `/api/public/img?url=${encodeURIComponent(`${base}/${folder}/${hash}/${file}`)}`,
+      ),
+      pageCount: files.length,
+      chapter: meta.chapter,
+      volume: meta.volume,
+      title: meta.title,
+      language: meta.language,
+      mangaId: meta.mangaId,
+    };
+  });
+
+// ---------------------------------------------------------------------------
+// Atualizações (para a home)
+// ---------------------------------------------------------------------------
+export type LatestUpdate = {
+  chapterId: string;
+  mangaId: string;
+  mangaTitle: string;
+  cover: string | null;
+  chapter: string | null;
+  volume: string | null;
+  group: string | null;
+  publishedAt: string;
+  language: string;
+};
+
+export const getLatestUpdates = createServerFn({ method: "GET" })
+  .inputValidator((input: { limit?: number } | undefined) => ({
+    limit: Math.min(Math.max(input?.limit ?? 18, 1), 36),
+  }))
+  .handler(async ({ data }) => {
+    const path =
+      `/chapter?limit=${data.limit}&order[readableAt]=desc` +
+      `&translatedLanguage[]=pt-br&translatedLanguage[]=pt` +
+      `${RATINGS_QUERY}&includes[]=manga&includes[]=scanlation_group` +
+      `&includeExternalUrl=0`;
+
+    const json = await cached(`latest:${data.limit}`, 2 * 60 * 1000, () => mdFetch(path));
+    const chapters = (json.data ?? []) as any[];
+
+    const mangaIds = [
+      ...new Set(
+        chapters
+          .map((chapter) => (chapter.relationships ?? []).find((r: Rel) => r.type === "manga")?.id)
+          .filter((id): id is string => typeof id === "string"),
+      ),
+    ];
+
+    const mangaById = new Map<string, any>();
+    if (mangaIds.length) {
+      try {
+        const idsQuery = mangaIds.map((id) => `&ids[]=${id}`).join("");
+        const mangas = await cached(`latest-mangas:${mangaIds.join(",")}`, 5 * 60 * 1000, () =>
+          mdFetch(`/manga?limit=100${idsQuery}&includes[]=cover_art`),
+        );
+        for (const manga of mangas?.data ?? []) mangaById.set(manga.id, manga);
+      } catch {
+        // Capas são opcionais.
+      }
+    }
+
+    const seen = new Set<string>();
+    const items: LatestUpdate[] = [];
+    for (const chapter of chapters) {
+      const a = chapter.attributes ?? {};
+      const mangaRel = (chapter.relationships ?? []).find((r: Rel) => r.type === "manga");
+      const groupRel = (chapter.relationships ?? []).find(
+        (r: Rel) => r.type === "scanlation_group",
+      );
+      if (!mangaRel?.id) continue;
+      if (seen.has(mangaRel.id)) continue;
+      seen.add(mangaRel.id);
+
+      const manga = mangaById.get(mangaRel.id);
+      const coverRel = (manga?.relationships ?? []).find((r: Rel) => r.type === "cover_art");
+      const title = manga
+        ? pickLocalized(manga.attributes?.title)
+        : pickLocalized(mangaRel.attributes?.title);
+
+      items.push({
+        chapterId: chapter.id,
+        mangaId: mangaRel.id,
+        mangaTitle: title || "Sem título",
+        cover: manga
+          ? coverUrl(manga.id, coverRel?.attributes?.["fileName"] as string | undefined)
+          : null,
+        chapter: a.chapter ?? null,
+        volume: a.volume ?? null,
+        group: (groupRel?.attributes?.["name"] as string) ?? null,
+        publishedAt: a.readableAt ?? a.publishAt ?? "",
+        language: a.translatedLanguage ?? "pt-br",
+      });
+    }
+
+    return { items };
+  });

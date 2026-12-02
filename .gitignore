@@ -1,0 +1,29 @@
+# Dependências
+node_modules/
+
+# Build outputs
+.dist/
+.output/
+
+# Electron
+dist/
+*.exe
+*.dll
+*.apk
+
+# TanStack Start
+*.cache/
+
+# Environment variables
+.env*.local
+
+# Logs
+*.log
+
+# Editor configs
+.vscode/
+.idea/
+
+# Build artifacts
+*.tbr
+*.lockb
