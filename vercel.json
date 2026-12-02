@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "functions": ".output/server/**/*.mjs",
+  "outputDirectory": ".output/public",
   "headers": [
     {
       "source": "/(.*)",
