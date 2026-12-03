@@ -165,8 +165,8 @@ function Reader() {
       </header>
 
       {showReadingSettings && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-xl z-50 flex items-center justify-center p-4">
-          <div className="bg-white/10 rounded-lg p-6 max-w-md w-full ring-1 ring-white/5">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-xl z-50 flex items-center justify-center p-2">
+          <div className="bg-white/10 rounded-lg p-4 max-w-sm w-full ring-1 ring-white/5">
             <h2 className="text-xl font-bold text-white mb-6">Configurações de Leitura</h2>
             <div className="space-y-4">
               <div>
