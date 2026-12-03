@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { getChapterPages, getChapters } from "@/lib/manga.functions";
 import { useSettings, saveProgress } from "@/lib/local-store";
+import { languageBadge } from "@/lib/format";
 
 function langLabel(language: string): string {
   if (language === "pt-br") return "PT-BR";
@@ -15,14 +16,18 @@ function langLabel(language: string): string {
 }
 
 export const Route = createFileRoute("/read/$chapterId")({
-  validateSearch: (search: Record<string, unknown>): { m?: string | undefined } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { m?: string | undefined; cover?: string | undefined; title?: string | undefined } => ({
     m: typeof search["m"] === "string" ? search["m"] : undefined,
+    cover: typeof search["cover"] === "string" ? search["cover"] : undefined,
+    title: typeof search["title"] === "string" ? search["title"] : undefined,
   }),
   head: () => ({
     meta: [
-      { title: "Leitor de capítulo — MangaHub" },
+      { title: "Leitor de capítulo — Tomato" },
       { name: "description", content: "Leia o capítulo página por página direto no site." },
-      { property: "og:title", content: "Leitor de capítulo — MangaHub" },
+      { property: "og:title", content: "Leitor de capítulo — Tomato" },
       { property: "og:description", content: "Leitura de capítulos de mangá no navegador." },
       { property: "og:type", content: "article" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -33,7 +38,7 @@ export const Route = createFileRoute("/read/$chapterId")({
 
 function Reader() {
   const { chapterId } = Route.useParams();
-  const { m } = Route.useSearch();
+  const { m, cover, title } = Route.useSearch();
   const navigate = useNavigate();
   const { settings } = useSettings();
   const fetchPages = useServerFn(getChapterPages);
@@ -66,13 +71,25 @@ function Reader() {
 
   useEffect(() => {
     if (!mangaId || !data) return;
+    const currentNumber = Number(data.chapter);
+    const total = chapters?.total ?? 0;
+    const ratio =
+      Number.isFinite(currentNumber) && total > 0 ? Math.min(1, currentNumber / total) : undefined;
+
+    const params = new URLSearchParams({ m: mangaId });
+    if (cover) params.set("cover", cover);
+    if (title) params.set("title", title);
+
     saveProgress({
       kind: "manga",
       id: mangaId,
-      label: data.chapter ? `Capítulo ${data.chapter}` : "Leitura",
-      href: `/read/${chapterId}?m=${mangaId}`,
+      label: title ?? (data.chapter ? `Capítulo ${data.chapter}` : "Leitura"),
+      href: `/read/${chapterId}?${params.toString()}`,
+      cover: cover ?? null,
+      subtitle: data.chapter ? `Capítulo ${data.chapter}` : null,
+      ...(ratio !== undefined ? { progress: ratio } : {}),
     });
-  }, [data, chapterId, mangaId]);
+  }, [data, chapterId, mangaId, chapters?.total, cover, title]);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -91,41 +108,44 @@ function Reader() {
   });
 
   function go(id: string) {
-    navigate({ to: "/read/$chapterId", params: { chapterId: id }, search: { m: mangaId } });
+    navigate({ to: "/read/$chapterId", params: { chapterId: id }, search: { m: mangaId, cover, title } });
   }
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-20 border-b border-border/60 bg-background/90 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-white/5 bg-background/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
           <Link
             to="/manga/$id"
             params={{ id: mangaId ?? "" }}
             disabled={!mangaId}
-            className="shrink-0 text-sm text-muted-foreground hover:text-foreground"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/5 px-3 py-2 text-xs font-semibold text-foreground/80 transition hover:bg-white/10"
           >
-            ← Voltar para a obra
+            <ChevronLeft className="h-4 w-4" />
+            <span className="hidden sm:inline">Obra</span>
           </Link>
           <span className="truncate text-sm font-semibold">
-            {data?.chapter ? `Capítulo ${data.chapter}` : ""}
+            {title ? `${title} · ` : ""}
+            {data?.chapter ? `Cap. ${data.chapter}` : "Leitura"}
             {chapters?.total ? (
-              <span className="ml-2 font-normal text-muted-foreground">de {chapters.total}</span>
+              <span className="ml-1 font-normal text-muted-foreground">de {chapters.total}</span>
             ) : null}
           </span>
+          <span className="w-9 shrink-0" />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-2 py-6">
-        {isFetching && <p className="text-sm text-muted-foreground">Carregando páginas...</p>}
+      <main className="mx-auto max-w-3xl px-2 py-5">
+        {isFetching && <p className="px-2 text-sm text-muted-foreground">Carregando páginas...</p>}
 
         {isError && (
-          <div className="rounded-xl border border-border/60 p-6 text-center">
+          <div className="mx-2 rounded-2xl border border-white/10 p-6 text-center">
             <p className="text-sm text-muted-foreground">
               Não foi possível carregar este capítulo. Ele pode ter sido removido da fonte.
             </p>
             <button
               onClick={() => refetch()}
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              className="mt-4 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground"
             >
               Tentar novamente
             </button>
@@ -133,7 +153,7 @@ function Reader() {
         )}
 
         {data?.externalUrl && (
-          <div className="rounded-xl border border-border/60 p-6 text-center">
+          <div className="mx-2 rounded-2xl border border-white/10 p-6 text-center">
             <p className="text-sm text-muted-foreground">
               Este capítulo é publicado oficialmente em outro site.
             </p>
@@ -141,7 +161,7 @@ function Reader() {
               href={data.externalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-4 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground"
             >
               <ExternalLink className="h-4 w-4" />
               Ler no site oficial
@@ -161,26 +181,26 @@ function Reader() {
           ))}
         </div>
 
-        <nav className="mt-8 flex items-center justify-between gap-3 pb-4">
+        <nav className="mt-8 flex items-center justify-between gap-3 px-2 pb-4">
           <button
             disabled={!previous}
             onClick={() => previous && go(previous.id)}
-            className="inline-flex items-center gap-1 rounded-full border border-input px-4 py-2 text-sm hover:bg-accent disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-white/5 disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
-            Capítulo anterior
+            Anterior
           </button>
           <button
             disabled={!next}
             onClick={() => next && go(next.id)}
-            className="inline-flex items-center gap-1 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-40"
           >
-            Próximo capítulo
+            Próximo
             <ChevronRight className="h-4 w-4" />
           </button>
         </nav>
 
-        <section className="mb-12 rounded-xl border border-border/60 p-4">
+        <section className="mx-2 mb-12 rounded-2xl bg-card p-4 ring-1 ring-white/5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold">Capítulos</h2>
@@ -194,7 +214,7 @@ function Reader() {
                 <select
                   value={chapterId}
                   onChange={(event) => go(event.target.value)}
-                  className="max-w-[14rem] rounded-md border border-input bg-secondary px-2 py-1.5 text-xs text-foreground"
+                  className="max-w-[14rem] rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-foreground"
                 >
                   {list.map((chapter) => (
                     <option key={chapter.id} value={chapter.id}>
@@ -224,6 +244,7 @@ function Reader() {
             <p className="mt-3 text-xs text-muted-foreground">
               Você está no capítulo {current.chapter ?? "?"}
               {` · ${langLabel(current.language)}`}
+              {languageBadge(current.language) ? ` · ${languageBadge(current.language)}` : ""}
               {current.group ? ` · ${current.group}` : ""}
               {(data?.pageCount ?? (current.pages > 1 ? current.pages : 0)) > 0
                 ? ` · ${data?.pageCount ?? current.pages} páginas`

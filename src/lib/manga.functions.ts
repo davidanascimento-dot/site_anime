@@ -1007,10 +1007,12 @@ export const getLatestUpdates = createServerFn({ method: "GET" })
     limit: Math.min(Math.max(input?.limit ?? 18, 1), 36),
   }))
   .handler(async ({ data }) => {
+    // A home mostra as atualizações logo de cara, então ficamos só no livre/leve.
     const path =
       `/chapter?limit=${data.limit}&order[readableAt]=desc` +
       `&translatedLanguage[]=pt-br&translatedLanguage[]=pt` +
-      `${RATINGS_QUERY}&includes[]=manga&includes[]=scanlation_group` +
+      `&contentRating[]=safe&contentRating[]=suggestive` +
+      `&includes[]=manga&includes[]=scanlation_group` +
       `&includeExternalUrl=0`;
 
     const json = await cached(`latest:${data.limit}`, 2 * 60 * 1000, () => mdFetch(path));

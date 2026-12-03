@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -11,18 +11,23 @@ import {
   ANIME_STATUS_OPTIONS,
 } from "@/lib/anime.functions";
 import { BottomNav } from "@/components/BottomNav";
+import { AppHeader } from "@/components/AppHeader";
+import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 import { useDebounced } from "@/components/MangaBrowser";
 
 export const Route = createFileRoute("/animes")({
+  validateSearch: (search: Record<string, unknown>): { q?: string | undefined } => ({
+    q: typeof search["q"] === "string" && search["q"].trim() ? search["q"] : undefined,
+  }),
   head: () => ({
     meta: [
-      { title: "Animes por categoria — MangaHub" },
+      { title: "Animes — Tomato" },
       {
         name: "description",
         content:
-          "Descubra animes do Livre ao +18 com filtros por gênero, ano, temporada e formato. Veja episódios, sinopse, estúdio e onde assistir oficialmente.",
+          "Descubra animes com filtros por gênero, ano, temporada e formato. Veja episódios, sinopse, estúdio e onde assistir oficialmente.",
       },
-      { property: "og:title", content: "Animes — MangaHub" },
+      { property: "og:title", content: "Animes — Tomato" },
       {
         property: "og:description",
         content: "Catálogo de animes com filtros, ficha completa e serviços oficiais.",
@@ -35,7 +40,7 @@ export const Route = createFileRoute("/animes")({
 });
 
 const CATEGORIES = [
-  { id: "livre", label: "Livre (L)", rating: "g" },
+  { id: "livre", label: "Livre", rating: "g" },
   { id: "leve", label: "Leve (12+)", rating: "pg13" },
   { id: "adulto", label: "Adulto (16+)", rating: "r17" },
   { id: "mais18", label: "+18", rating: "rx" },
@@ -45,12 +50,14 @@ const CATEGORIES = [
 const YEARS = Array.from({ length: 30 }, (_, i) => new Date().getFullYear() + 1 - i);
 
 const selectClass =
-  "rounded-full border border-input bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground outline-none focus:ring-2 focus:ring-ring";
+  "shrink-0 rounded-full border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-foreground/80 outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/30";
 
 function AnimesPage() {
-  const [term, setTerm] = useState("");
+  const { q } = Route.useSearch();
+  const navigate = useNavigate();
+  const [term, setTerm] = useState(q ?? "");
   const [page, setPage] = useState(1);
-  const [cat, setCat] = useState(CATEGORIES[0] ?? { id: "livre", label: "Livre (L)", rating: "g" });
+  const [cat, setCat] = useState(CATEGORIES[0] ?? { id: "livre", label: "Livre", rating: "g" });
   const [genre, setGenre] = useState("");
   const [year, setYear] = useState(0);
   const [season, setSeason] = useState("");
@@ -58,6 +65,10 @@ function AnimesPage() {
   const [status, setStatus] = useState("");
   const query = useDebounced(term);
   const search = useServerFn(searchAnime);
+
+  useEffect(() => {
+    setTerm(q ?? "");
+  }, [q]);
 
   useEffect(() => setPage(1), [query, cat, genre, year, season, format, status]);
 
@@ -71,35 +82,41 @@ function AnimesPage() {
   const items = data?.items ?? [];
   const hasFilters = Boolean(query || genre || year || season || format || status);
 
+  function change(value: string) {
+    setTerm(value);
+    navigate({
+      to: "/animes",
+      search: { q: value.trim() ? value : undefined },
+      replace: true,
+    });
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3">
-          <Link to="/" className="text-lg font-black tracking-tight">
-            Manga<span className="text-primary">Hub</span>
-          </Link>
-          <input
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            placeholder="Buscar qualquer anime..."
-            aria-label="Buscar anime"
-            className="flex-1 rounded-full border border-input bg-secondary px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring"
-          />
-        </div>
-      </header>
+      <AppHeader
+        search={{
+          value: term,
+          onChange: change,
+          onSubmit: change,
+          placeholder: "Buscar qualquer anime...",
+        }}
+      />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-        <h1 className="text-3xl font-black">Animes</h1>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-5">
+        <h1 className="text-3xl font-black tracking-tight">Animes</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Filtre por gênero, ano e temporada para achar o próximo episódio.
+        </p>
 
-        <div className="my-5 flex flex-wrap gap-2">
+        <div className="no-scrollbar -mx-4 mt-5 flex gap-2 overflow-x-auto px-4">
           {CATEGORIES.map((c) => (
             <button
               key={c.id}
               onClick={() => setCat(c)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium ${
+              className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${
                 cat.id === c.id
                   ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-secondary-foreground"
+                  : "bg-white/5 text-foreground/70 hover:bg-white/10"
               }`}
             >
               {c.label}
@@ -107,7 +124,7 @@ function AnimesPage() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
           <select
             value={genre}
             onChange={(e) => setGenre(e.target.value)}
@@ -176,15 +193,15 @@ function AnimesPage() {
           {hasFilters && (
             <button
               onClick={() => {
-                setTerm("");
+                change("");
                 setGenre("");
                 setYear(0);
                 setSeason("");
                 setFormat("");
                 setStatus("");
-                setCat(CATEGORIES[0] ?? { id: "livre", label: "Livre (L)", rating: "g" });
+                setCat(CATEGORIES[0] ?? { id: "livre", label: "Livre", rating: "g" });
               }}
-              className="rounded-full border border-input px-3 py-1.5 text-xs font-medium hover:bg-accent"
+              className="shrink-0 rounded-full border border-white/10 px-3.5 py-2 text-xs font-medium transition hover:bg-white/5"
             >
               Limpar filtros
             </button>
@@ -197,19 +214,20 @@ function AnimesPage() {
         </p>
 
         {isError ? (
-          <div className="mt-6 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-6 text-sm">
+          <div className="mt-6 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-6 text-sm">
             <p className="font-semibold">Não foi possível carregar os animes.</p>
             <p className="mt-1 text-muted-foreground">
               {error instanceof Error ? error.message : "Tente novamente em instantes."}
             </p>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {items.map((a) => (
               <AnimeCard key={a.id} anime={a} />
             ))}
+            {!items.length && isFetching ? <PosterSkeleton count={9} /> : null}
             {!items.length && !isFetching && (
-              <p className="col-span-full text-sm text-muted-foreground">
+              <p className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
                 Nenhum anime encontrado. Tente outro nome ou remova filtros.
               </p>
             )}
@@ -220,7 +238,7 @@ function AnimesPage() {
           <button
             disabled={page === 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded-md border border-input px-4 py-2 text-sm disabled:opacity-40"
+            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
           >
             Anterior
           </button>
@@ -228,7 +246,7 @@ function AnimesPage() {
           <button
             disabled={!data?.hasNext}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded-md border border-input px-4 py-2 text-sm disabled:opacity-40"
+            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
           >
             Próxima
           </button>
@@ -242,29 +260,15 @@ function AnimesPage() {
 
 export function AnimeCard({ anime }: { anime: AnimeSummary }) {
   return (
-    <Link
-      to="/anime/$id"
-      params={{ id: String(anime.id) }}
-      className="group block overflow-hidden rounded-xl border border-border/60 bg-card transition hover:-translate-y-1 hover:border-primary/60"
-    >
-      <div className="aspect-[2/3] w-full overflow-hidden bg-muted">
-        {anime.cover && (
-          <img
-            src={anime.cover}
-            alt={`Capa de ${anime.title}`}
-            loading="lazy"
-            className="h-full w-full object-cover transition group-hover:scale-105"
-          />
-        )}
-      </div>
-      <div className="p-2.5">
-        <p className="line-clamp-2 text-sm font-semibold leading-snug">{anime.title}</p>
-        <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-          {anime.year ?? "—"}
-          {anime.episodes ? ` · ${anime.episodes} eps` : ""}
-          {anime.format ? ` · ${anime.format}` : ""}
-        </p>
-      </div>
-    </Link>
+    <PosterCard
+      fluid
+      kind="anime"
+      id={String(anime.id)}
+      title={anime.title}
+      cover={anime.cover}
+      subtitle={[anime.year, anime.episodes ? `${anime.episodes} eps` : anime.format]
+        .filter(Boolean)
+        .join(" · ")}
+    />
   );
 }

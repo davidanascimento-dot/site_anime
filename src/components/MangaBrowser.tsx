@@ -1,18 +1,20 @@
-import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { searchManga, type MangaSummary } from "@/lib/manga.functions";
+import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 
-export const MANGA_CATEGORIES = [
-  { id: "livre", label: "Livre (L)", ratings: ["safe"] },
-  { id: "leve", label: "Leve (12+)", ratings: ["suggestive"] },
+type MangaCategory = { id: string; label: string; ratings: string[] };
+
+export const MANGA_CATEGORIES: MangaCategory[] = [
+  { id: "livre", label: "Livre", ratings: ["safe"] },
+  { id: "leve", label: "Livre e leve", ratings: ["safe", "suggestive"] },
   { id: "adulto", label: "Adulto (16+)", ratings: ["erotica"] },
   { id: "todos", label: "Todos", ratings: ["safe", "suggestive", "erotica"] },
 ];
 
-/** Mesma categoria padrão na home e na listagem, para a busca não mudar de resultado. */
-export const DEFAULT_MANGA_CATEGORY = MANGA_CATEGORIES[MANGA_CATEGORIES.length - 1]!;
+/** Categoria padrão da home e do catálogo: nada de +18 logo de cara. */
+export const DEFAULT_MANGA_CATEGORY = MANGA_CATEGORIES[1]!;
 
 export function useDebounced(value: string, delay = 400) {
   const [v, setV] = useState(value);
@@ -43,15 +45,15 @@ export function MangaBrowser({ term }: { term: string }) {
 
   return (
     <section>
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4">
         {MANGA_CATEGORIES.map((c) => (
           <button
             key={c.id}
             onClick={() => setCat(c)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-medium ${
+            className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${
               cat.id === c.id
                 ? "bg-primary text-primary-foreground"
-                : "bg-secondary text-secondary-foreground"
+                : "bg-white/5 text-foreground/70 hover:bg-white/10"
             }`}
           >
             {c.label}
@@ -59,20 +61,27 @@ export function MangaBrowser({ term }: { term: string }) {
         ))}
       </div>
 
-      <h2 className="text-2xl font-bold sm:text-3xl">
-        {query ? `Resultados para "${query}"` : `Populares · ${cat.label}`}
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {total.toLocaleString("pt-BR")} obras encontradas{isFetching ? " · carregando..." : ""}
+      <p className="mb-4 text-sm text-muted-foreground">
+        {total.toLocaleString("pt-BR")} obras
+        {isFetching ? " · carregando..." : ""}
       </p>
 
-      <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
         {items.map((m) => (
-          <MangaCard key={m.id} manga={m} />
+          <PosterCard
+            key={m.id}
+            fluid
+            kind="manga"
+            id={m.id}
+            title={m.title}
+            cover={m.cover}
+            subtitle={[m.authors[0], m.year].filter(Boolean).join(" · ")}
+          />
         ))}
+        {!items.length && isFetching ? <PosterSkeleton count={9} /> : null}
         {!items.length && !isFetching && (
-          <p className="col-span-full text-sm text-muted-foreground">
-            Nenhum resultado. Tente outro nome.
+          <p className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
+            Nenhum resultado. Tente outro nome ou outra categoria.
           </p>
         )}
       </div>
@@ -82,7 +91,7 @@ export function MangaBrowser({ term }: { term: string }) {
           <button
             disabled={page === 0}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="rounded-md border border-input px-4 py-2 text-sm disabled:opacity-40"
+            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
           >
             Anterior
           </button>
@@ -90,7 +99,7 @@ export function MangaBrowser({ term }: { term: string }) {
           <button
             disabled={(page + 1) * limit >= total}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded-md border border-input px-4 py-2 text-sm disabled:opacity-40"
+            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
           >
             Próxima
           </button>
@@ -102,32 +111,13 @@ export function MangaBrowser({ term }: { term: string }) {
 
 export function MangaCard({ manga }: { manga: MangaSummary }) {
   return (
-    <Link
-      to="/manga/$id"
-      params={{ id: manga.id }}
-      className="group block overflow-hidden rounded-xl border border-border/60 bg-card transition hover:-translate-y-1 hover:border-primary/60"
-    >
-      <div className="aspect-[2/3] w-full overflow-hidden bg-muted">
-        {manga.cover ? (
-          <img
-            src={manga.cover}
-            alt={`Capa de ${manga.title}`}
-            loading="lazy"
-            className="h-full w-full object-cover transition group-hover:scale-105"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            sem capa
-          </div>
-        )}
-      </div>
-      <div className="p-2.5">
-        <p className="line-clamp-2 text-sm font-semibold leading-snug">{manga.title}</p>
-        <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-          {manga.authors[0] ?? "Autor desconhecido"}
-          {manga.year ? ` · ${manga.year}` : ""}
-        </p>
-      </div>
-    </Link>
+    <PosterCard
+      fluid
+      kind="manga"
+      id={manga.id}
+      title={manga.title}
+      cover={manga.cover}
+      subtitle={[manga.authors[0], manga.year].filter(Boolean).join(" · ")}
+    />
   );
 }
