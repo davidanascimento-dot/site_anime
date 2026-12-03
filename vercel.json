@@ -1,6 +1,5 @@
 {
-  "framework": "vite",
-  "outputDirectory": ".output/public",
+  "buildCommand": "npm run build",
   "headers": [
     {
       "source": "/(.*)",
@@ -11,8 +10,5 @@
         }
       ]
     }
-  ],
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
