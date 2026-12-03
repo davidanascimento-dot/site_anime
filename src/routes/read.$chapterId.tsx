@@ -6,6 +6,14 @@ import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { getChapterPages, getChapters } from "@/lib/manga.functions";
 import { useSettings, saveProgress } from "@/lib/local-store";
 
+function langLabel(language: string): string {
+  if (language === "pt-br") return "PT-BR";
+  if (language === "pt") return "PT";
+  if (language === "en") return "EN";
+  if (language === "es" || language === "es-la") return "ES";
+  return language.toUpperCase();
+}
+
 export const Route = createFileRoute("/read/$chapterId")({
   validateSearch: (search: Record<string, unknown>): { m?: string | undefined } => ({
     m: typeof search["m"] === "string" ? search["m"] : undefined,
@@ -44,8 +52,8 @@ function Reader() {
     isError: chaptersError,
     refetch: refetchChapters,
   } = useQuery({
-    queryKey: ["chapters", "by-chapter", chapterId],
-    queryFn: () => fetchChapters({ data: { chapterId } }),
+    queryKey: ["chapters", "by-chapter", chapterId, m ?? ""],
+    queryFn: () => fetchChapters({ data: m ? { chapterId, id: m } : { chapterId } }),
     staleTime: 300_000,
   });
 
@@ -175,7 +183,7 @@ function Reader() {
         <section className="mb-12 rounded-xl border border-border/60 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold">Capítulos em português</h2>
+              <h2 className="text-sm font-bold">Capítulos</h2>
               <p className="mt-1 text-xs text-muted-foreground">
                 {isLoadingChapters ? "Carregando lista..." : `${list.length} capítulos disponíveis`}
               </p>
@@ -192,7 +200,7 @@ function Reader() {
                     <option key={chapter.id} value={chapter.id}>
                       {chapter.volume ? `Vol. ${chapter.volume} · ` : ""}Cap.{" "}
                       {chapter.chapter ?? "?"}
-                      {chapter.title ? ` — ${chapter.title}` : ""}
+                      {chapter.title ? ` — ${chapter.title}` : ""} ({langLabel(chapter.language)})
                     </option>
                   ))}
                 </select>
@@ -215,6 +223,7 @@ function Reader() {
           {current && (
             <p className="mt-3 text-xs text-muted-foreground">
               Você está no capítulo {current.chapter ?? "?"}
+              {` · ${langLabel(current.language)}`}
               {current.group ? ` · ${current.group}` : ""}
               {current.pages > 0 ? ` · ${current.pages} páginas` : ""}
             </p>

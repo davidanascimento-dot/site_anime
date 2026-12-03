@@ -4,13 +4,25 @@ import {
   chapterCoverage,
   chapterNumberKey,
   findChapterGaps,
-  portugueseChapters,
+  mergeChapterSources,
 } from "./manga-chapters";
 import type { ChapterCoverage, ChapterGap, ChapterItem } from "./manga-chapters";
 export type { ChapterCoverage, ChapterGap, ChapterItem } from "./manga-chapters";
 
 const API = "https://api.mangadex.org";
 const USER_AGENT = "manga-portal/1.0 (+https://mangahub.local)";
+
+// Idiomas buscados na MangaDex. Português tem prioridade; inglês/espanhol
+// preenchem os buracos quando o capítulo não existe em PT.
+const FEED_LANGUAGES = ["pt-br", "pt", "es", "en"] as const;
+const FEED_LANGUAGE_QUERY = FEED_LANGUAGES.map((lang) => `&translatedLanguage[]=${lang}`).join("");
+
+// Fonte secundária (PT) usada apenas quando a MangaDex ainda deixa buracos.
+// O Comick é instável e pode estar fora do ar: toda chamada falha em silêncio.
+const COMICK_API = "https://api.comick.io";
+const COMICK_PREFIX = "cmk:";
+const COMICK_LANGUAGES = ["pt-br", "pt"] as const;
+const COMICK_TIMEOUT_MS = 6000;
 
 export type MangaSummary = {
   id: string;
@@ -41,6 +53,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function normalizeUuid(value: unknown): string | null {
   return typeof value === "string" && UUID_RE.test(value) ? value : null;
+}
+
+/** Aceita IDs da MangaDex (UUID) e do Comick (`cmk:<hid>`). */
+function normalizeChapterId(value: unknown): string | null {
+  const uuid = normalizeUuid(value);
+  if (uuid) return uuid;
+  if (typeof value === "string" && /^cmk:[A-Za-z0-9_-]+$/.test(value)) return value;
+  return null;
 }
 
 function pickLocalized(map: Record<string, string> | undefined | null): string {
@@ -395,7 +415,7 @@ async function findRelatedIds(mangaId: string): Promise<string[]> {
   return [...ids].filter((id) => id !== mangaId).slice(0, 5);
 }
 
-async function fetchPortugueseFeed(id: string) {
+async function fetchMangadexFeed(id: string) {
   const items: ChapterItem[] = [];
   let total = 0;
   let offset = 0;
@@ -403,7 +423,7 @@ async function fetchPortugueseFeed(id: string) {
   for (let page = 0; page < 20; page++) {
     const path =
       `/manga/${id}/feed?limit=500&offset=${offset}` +
-      `&translatedLanguage[]=pt-br&translatedLanguage[]=pt` +
+      `${FEED_LANGUAGE_QUERY}` +
       `&order[chapter]=asc&order[volume]=asc` +
       `&includes[]=scanlation_group${RATINGS_QUERY}`;
 
@@ -436,26 +456,150 @@ async function fetchPortugueseFeed(id: string) {
   return { items, truncated: offset < total };
 }
 
+// ---------------------------------------------------------------------------
+// Fonte secundária: Comick (PT). Best-effort — se estiver fora do ar, ignora.
+// ---------------------------------------------------------------------------
+function isComickChapterId(id: string): boolean {
+  return id.startsWith(COMICK_PREFIX);
+}
+
+function comickChapterId(hid: string): string {
+  return `${COMICK_PREFIX}${hid}`;
+}
+
+async function comickFetch(path: string): Promise<any | null> {
+  try {
+    const res = await fetch(`${COMICK_API}${path}`, {
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(COMICK_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as any;
+  } catch {
+    return null;
+  }
+}
+
+function collectTitles(attributes: Record<string, any> | null): string[] {
+  if (!attributes) return [];
+  const titleMap = (attributes["title"] ?? {}) as Record<string, string>;
+  const altTitles = ((attributes["altTitles"] ?? []) as Record<string, string>[]).flatMap((entry) =>
+    Object.values(entry),
+  );
+  return [...Object.values(titleMap), ...altTitles].filter(
+    (title): title is string => typeof title === "string" && title.trim().length > 0,
+  );
+}
+
+type ComickManga = { hid: string; slug: string; title: string };
+
+/** Encontra a ficha do Comick pelo título (ou título alternativo) da obra. */
+async function findComickManga(titles: string[]): Promise<ComickManga | null> {
+  const bases = new Set(titles.map(baseTitle).filter(Boolean));
+  if (!bases.size) return null;
+
+  const query = [...titles].sort((a, b) => b.length - a.length)[0]!;
+  const json = await cached(`comick-search:${baseTitle(query)}`, 30 * 60 * 1000, () =>
+    comickFetch(`/v1.0/search?q=${encodeURIComponent(query)}&limit=8`),
+  );
+  const list: any[] = Array.isArray(json) ? json : (json?.data ?? []);
+
+  for (const item of list) {
+    const hid = item?.hid ?? item?.slug;
+    if (!hid) continue;
+    const candidates: string[] = [
+      item?.title,
+      ...((item?.md_titles ?? []) as any[]).map((entry) => entry?.title),
+    ].filter((value): value is string => typeof value === "string" && value.length > 0);
+
+    if (candidates.some((candidate) => bases.has(baseTitle(candidate)))) {
+      return {
+        hid: String(hid),
+        slug: String(item?.slug ?? hid),
+        title: candidates[0] ?? query,
+      };
+    }
+  }
+  return null;
+}
+
+/** Lista os capítulos em PT do Comick e converte para o formato do app. */
+async function fetchComickChapters(manga: ComickManga): Promise<ChapterItem[]> {
+  const items: ChapterItem[] = [];
+
+  for (const lang of COMICK_LANGUAGES) {
+    const json = await cached(`comick-chapters:${manga.hid}:${lang}`, 10 * 60 * 1000, () =>
+      comickFetch(
+        `/manga/${manga.hid}/chapters?lang=${encodeURIComponent(lang)}&limit=500&page=1&chap-order=1`,
+      ),
+    );
+    const list: any[] = json?.chapters ?? json?.data ?? [];
+
+    for (const chapter of list) {
+      const hid = chapter?.hid ?? chapter?.id;
+      const number = chapter?.chap != null ? String(chapter.chap) : null;
+      if (!hid || !number) continue;
+      const id = comickChapterId(String(hid));
+      items.push({
+        id,
+        chapter: number,
+        volume: chapter?.vol != null ? String(chapter.vol) : null,
+        title: chapter?.title || null,
+        language: (chapter?.lang ?? lang) as string,
+        // Não sabemos o total de páginas antes de abrir; marcamos como legível
+        // para preencher o buraco. Se falhar ao abrir, o leitor mostra o erro.
+        pages: 1,
+        publishedAt: chapter?.created_at ?? chapter?.publish_at ?? "",
+        externalUrl: null,
+        group: chapter?.group_name ?? null,
+        sourceIds: [id],
+      });
+    }
+  }
+
+  return items;
+}
+
 async function buildChapterFeed(mangaId: string): Promise<{
   items: ChapterItem[];
   truncated: boolean;
   gaps: ChapterGap[];
   coverage: ChapterCoverage;
 }> {
-  return cached(`feed-merged:${mangaId}`, 5 * 60 * 1000, async () => {
+  return cached(`feed-merged-v3:${mangaId}`, 5 * 60 * 1000, async () => {
     const related = await findRelatedIds(mangaId);
     const ids = [mangaId, ...related];
 
     const feeds = await Promise.all(
       ids.map((id) =>
-        fetchPortugueseFeed(id).catch(() => ({ items: [] as ChapterItem[], truncated: false })),
+        fetchMangadexFeed(id).catch(() => ({ items: [] as ChapterItem[], truncated: false })),
       ),
     );
 
-    const items = portugueseChapters(feeds.flatMap((feed) => feed.items));
+    const mangadexItems = feeds.flatMap((feed) => feed.items);
+    const truncated = feeds.some((feed) => feed.truncated);
+
+    // 1) MangaDex: PT primeiro, EN/ES preenchem buracos.
+    let items = mergeChapterSources(mangadexItems);
+
+    // 2) Comick: só quando ainda restam buracos, e nunca bloqueia o app.
+    const needsComick = findChapterGaps(items).length > 0 || chapterCoverage(items).ratio < 0.95;
+    if (needsComick) {
+      try {
+        const titles = collectTitles(await getMangaAttributes(mangaId));
+        const comick = titles.length ? await findComickManga(titles) : null;
+        if (comick) {
+          const extra = await fetchComickChapters(comick);
+          if (extra.length) items = mergeChapterSources([...mangadexItems, ...extra]);
+        }
+      } catch {
+        // Comick é apenas um complemento.
+      }
+    }
+
     return {
       items,
-      truncated: feeds.some((feed) => feed.truncated),
+      truncated,
       gaps: findChapterGaps(items),
       coverage: chapterCoverage(items),
     };
@@ -465,13 +609,14 @@ async function buildChapterFeed(mangaId: string): Promise<{
 export const getChapters = createServerFn({ method: "GET" })
   .inputValidator((input: { id?: string; chapterId?: string }) => ({
     id: normalizeUuid(input.id),
-    chapterId: normalizeUuid(input.chapterId),
+    chapterId: normalizeChapterId(input.chapterId),
   }))
   .handler(async ({ data }): Promise<ChapterFeedResult> => {
     let mangaId = data.id;
     let meta: ChapterMeta | null = null;
 
-    if (data.chapterId) {
+    // Capítulos do Comick usam IDs próprios e não têm metadados na MangaDex.
+    if (data.chapterId && !isComickChapterId(data.chapterId)) {
       meta = await getChapterMeta(data.chapterId);
       if (!meta) throw new Error("Capítulo não encontrado");
       mangaId = mangaId ?? meta.mangaId;
@@ -529,13 +674,53 @@ export const getChapters = createServerFn({ method: "GET" })
     };
   });
 
+function normalizeComickImages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      if (typeof entry === "string") {
+        return entry.startsWith("http") ? entry : `https://meo.comick.pictures/${entry}`;
+      }
+      const value = entry?.url ?? entry?.b2key ?? entry?.path ?? "";
+      if (!value) return "";
+      const text = String(value);
+      return text.startsWith("http") ? text : `https://meo.comick.pictures/${text}`;
+    })
+    .filter((url): url is string => url.length > 0);
+}
+
+async function getComickChapterPages(chapterId: string) {
+  const hid = chapterId.slice(COMICK_PREFIX.length);
+  const json = await cached(`comick-images:${hid}`, 5 * 60 * 1000, () =>
+    comickFetch(`/chapter/${hid}/get_images`),
+  );
+  const chapter = json?.chapter ?? json ?? {};
+  const raw = chapter?.images ?? chapter?.md_images ?? json?.images ?? [];
+  const urls = normalizeComickImages(raw);
+
+  return {
+    externalUrl: null,
+    pages: urls.map((url) => `/api/public/img?url=${encodeURIComponent(url)}`),
+    pageCount: urls.length,
+    chapter: chapter?.chap != null ? String(chapter.chap) : null,
+    volume: chapter?.vol != null ? String(chapter.vol) : null,
+    title: chapter?.title ?? null,
+    language: chapter?.lang ?? "pt-br",
+    mangaId: null,
+  };
+}
+
 export const getChapterPages = createServerFn({ method: "GET" })
   .inputValidator((input: { chapterId: string }) => {
-    const chapterId = normalizeUuid(input.chapterId);
+    const chapterId = normalizeChapterId(input.chapterId);
     if (!chapterId) throw new Error("ID de capítulo inválido");
     return { chapterId };
   })
   .handler(async ({ data }) => {
+    if (isComickChapterId(data.chapterId)) {
+      return getComickChapterPages(data.chapterId);
+    }
+
     const meta = await getChapterMeta(data.chapterId);
     if (!meta) throw new Error("Capítulo não encontrado");
 

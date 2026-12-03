@@ -8,11 +8,32 @@ export type ChapterItem = {
   publishedAt: string;
   externalUrl: string | null;
   group: string | null;
-  /** Todos os IDs de capítulos equivalentes (mesmo número, scans diferentes). */
+  /** Todos os IDs de capítulos equivalentes (mesmo número, scans/idiomas diferentes). */
   sourceIds: string[];
 };
 
 const PORTUGUESE = new Set(["pt-br", "pt"]);
+
+/**
+ * Peso por idioma quando o MESMO capítulo existe em vários idiomas.
+ * Português tem prioridade; espanhol e inglês servem de reserva para
+ * preencher buracos quando o capítulo não existe em PT.
+ */
+const LANGUAGE_WEIGHT: Record<string, number> = {
+  "pt-br": 6,
+  pt: 5,
+  "es-la": 4,
+  es: 3,
+  en: 2,
+};
+
+export function languageWeight(language: string): number {
+  return LANGUAGE_WEIGHT[language] ?? 1;
+}
+
+export function isPortuguese(language: string): boolean {
+  return PORTUGUESE.has(language);
+}
 
 /** Normaliza "01" -> "1" e mantém decimais ("1.50" -> "1.5"). */
 export function chapterNumberKey(value: string | null | undefined): string {
@@ -30,13 +51,13 @@ function chapterKey(item: ChapterItem): string {
 
 /**
  * Prefere o capítulo realmente legível no app:
- * páginas > link externo, pt-br > pt e, por fim, o que tem título.
+ * páginas > link externo e, entre idiomas, português > espanhol > inglês.
+ * Um capítulo legível em inglês vale mais que um link externo só em português.
  */
 function preferenceScore(item: ChapterItem): number {
   let score = 0;
-  if (item.pages > 0) score += 8;
-  if (item.language === "pt-br") score += 4;
-  else if (item.language === "pt") score += 2;
+  if (item.pages > 0) score += 10;
+  score += languageWeight(item.language);
   if (item.externalUrl) score += 1;
   if (item.title?.trim()) score += 1;
   return score;
@@ -46,18 +67,36 @@ function uniqueSourceIds(item: ChapterItem): string[] {
   return [...new Set([...(item.sourceIds ?? []), item.id])];
 }
 
+function sortChapters(items: ChapterItem[]): ChapterItem[] {
+  return [...items].sort((a, b) => {
+    const byChapter = (a.chapter ?? "").localeCompare(b.chapter ?? "", "pt-BR", {
+      numeric: true,
+    });
+    if (byChapter !== 0) return byChapter;
+    const byVolume = (a.volume ?? "").localeCompare(b.volume ?? "", "pt-BR", {
+      numeric: true,
+    });
+    if (byVolume !== 0) return byVolume;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 /**
- * Normaliza um feed de capítulos:
- * - mantém apenas português (Brasil e Portugal);
+ * Normaliza e mescla feeds de capítulos de várias fontes/idiomas:
  * - descarta capítulos sem páginas e sem link externo;
- * - junta scans duplicadas do mesmo capítulo preservando TODOS os IDs;
+ * - junta duplicatas do mesmo número preservando TODOS os IDs;
+ * - prefere PT-BR > PT > ES > EN, mas um capítulo legível vence um link externo;
  * - ordena numericamente, sem renumerar nem perder decimais.
  */
-export function portugueseChapters(items: ChapterItem[]): ChapterItem[] {
+export function mergeChapterSources(
+  items: ChapterItem[],
+  options: { languages?: ReadonlySet<string> } = {},
+): ChapterItem[] {
+  const allowed = options.languages;
   const unique = new Map<string, ChapterItem>();
 
   for (const item of items) {
-    if (!PORTUGUESE.has(item.language)) continue;
+    if (allowed && !allowed.has(item.language)) continue;
     if (item.pages <= 0 && !item.externalUrl) continue;
 
     const key = chapterKey(item);
@@ -74,17 +113,15 @@ export function portugueseChapters(items: ChapterItem[]): ChapterItem[] {
     unique.set(key, { ...winner, sourceIds });
   }
 
-  return [...unique.values()].sort((a, b) => {
-    const byChapter = (a.chapter ?? "").localeCompare(b.chapter ?? "", "pt-BR", {
-      numeric: true,
-    });
-    if (byChapter !== 0) return byChapter;
-    const byVolume = (a.volume ?? "").localeCompare(b.volume ?? "", "pt-BR", {
-      numeric: true,
-    });
-    if (byVolume !== 0) return byVolume;
-    return a.id.localeCompare(b.id);
-  });
+  return sortChapters([...unique.values()]);
+}
+
+/**
+ * Mantém apenas português (Brasil e Portugal). Usado por telas/testes que
+ * querem exclusivamente o catálogo em PT.
+ */
+export function portugueseChapters(items: ChapterItem[]): ChapterItem[] {
+  return mergeChapterSources(items, { languages: PORTUGUESE });
 }
 
 export type ChapterGap = { from: string; to: string };

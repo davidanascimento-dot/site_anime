@@ -16,6 +16,6 @@ export default defineConfig({
     // On Vercel, build the SSR server as a Vercel function using the Build
     // Output API (.vercel/output). Locally (Electron/APK) keep the standalone
     // node-server preset so the EXE/APK bundles keep working.
-    preset: process.env.VERCEL ? "vercel" : "node-server",
+    preset: process.env["VERCEL"] ? "vercel" : "node-server",
   },
 });

@@ -28,6 +28,13 @@ export const Route = createFileRoute("/manga/$id")({
   component: MangaPage,
 });
 
+function languageBadge(language: string): string | null {
+  if (language === "pt-br" || language === "pt") return null;
+  if (language === "en") return "EN";
+  if (language === "es" || language === "es-la") return "ES";
+  return language.toUpperCase();
+}
+
 function MangaPage() {
   const { id } = Route.useParams();
   const fetchManga = useServerFn(getManga);
@@ -110,7 +117,7 @@ function MangaPage() {
                   <Info label="Status" value={manga.status ?? ""} />
                   <Info label="Público" value={manga.demographic ?? ""} />
                   <Info
-                    label="Último capítulo em português"
+                    label="Último capítulo"
                     value={lastChapter ? String(lastChapter) : ""}
                   />
                 </dl>
@@ -173,18 +180,19 @@ function MangaPage() {
             <section className="mt-10">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-bold">
-                  Capítulos em português{chapters ? ` (${chapters.total})` : ""}
+                  Capítulos{chapters ? ` (${chapters.total})` : ""}
                 </h2>
               </div>
 
               {chapters && chapters.coverage.ratio < 0.5 && (chapters.coverage.max ?? 0) >= 50 ? (
                 <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
                   <p className="font-semibold text-amber-200">
-                    A fonte só possui {chapters.total} capítulos em português desta obra.
+                    Ainda faltam capítulos desta obra.
                   </p>
                   <p className="mt-1 text-muted-foreground">
-                    A numeração vai até o capítulo {chapters.coverage.max}. Os capítulos ausentes
-                    não estão publicados em português na MangaDex — não é um erro do leitor.
+                    Encontramos {chapters.total} capítulos somando português, inglês e espanhol. A
+                    numeração vai até o capítulo {chapters.coverage.max}; os que faltam não estão
+                    disponíveis em nenhuma das fontes — não é um erro do leitor.
                   </p>
                   <a
                     href={`https://mangadex.org/title/${id}`}
@@ -197,15 +205,13 @@ function MangaPage() {
                 </div>
               ) : chapters?.gaps.length ? (
                 <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-                  <p className="font-semibold text-amber-200">
-                    A fonte não possui todos os capítulos em português.
-                  </p>
+                  <p className="font-semibold text-amber-200">Faltam alguns capítulos.</p>
                   <p className="mt-1 text-muted-foreground">
                     Faltam os capítulos{" "}
                     {chapters.gaps
                       .map((gap) => (gap.from === gap.to ? gap.from : `${gap.from}–${gap.to}`))
                       .join(", ")}
-                    . A numeração pula porque esses capítulos não estão disponíveis na MangaDex —
+                    . Eles não estão disponíveis em português, inglês ou espanhol nas fontes —
                     não é um erro do leitor.
                   </p>
                   <a
@@ -266,6 +272,11 @@ function MangaPage() {
                         {chapter.externalUrl && !chapter.pages ? (
                           <span className="rounded-full bg-secondary px-2 py-0.5">oficial</span>
                         ) : null}
+                        {languageBadge(chapter.language) ? (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold">
+                            {languageBadge(chapter.language)}
+                          </span>
+                        ) : null}
                         {chapter.group ?? ""}
                       </span>
                     </Link>
@@ -279,7 +290,7 @@ function MangaPage() {
                         ? "Não foi possível carregar os capítulos. Tente novamente."
                         : filter
                           ? "Nenhum capítulo corresponde ao filtro."
-                          : "Nenhum capítulo disponível em português."}
+                          : "Nenhum capítulo disponível."}
                     {isError && (
                       <Button variant="outline" className="ml-3" onClick={() => refetch()}>
                         Tentar novamente
