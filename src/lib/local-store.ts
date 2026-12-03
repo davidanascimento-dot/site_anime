@@ -34,6 +34,12 @@ export type Settings = {
   gap: boolean;
   autoNextEpisode: boolean;
   skipIntroSeconds: number;
+  /** Prioritar leitura da direita para a esquerda (para webtoon/manhwa). */
+  priorityRightToLeft: boolean;
+  /** Formato da leitura: 'normal' ou 'webtoon'. */
+  readingFormat: "normal" | "webtoon";
+  /** Método de troca de página. */
+  pageTurningMethod: "touchCorners" | "volumeButtons" | "both";
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +48,9 @@ export const DEFAULT_SETTINGS: Settings = {
   gap: true,
   autoNextEpisode: true,
   skipIntroSeconds: 85,
+  priorityRightToLeft: false,
+  readingFormat: "normal",
+  pageTurningMethod: "touchCorners",
 };
 
 export const DEFAULT_PROFILE: Profile = {

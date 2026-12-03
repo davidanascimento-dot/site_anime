@@ -164,6 +164,39 @@ function ConfigPage() {
           <Row label="Espaço entre páginas">
             <Toggle checked={settings.gap} onChange={(v) => update({ gap: v })} />
           </Row>
+
+          <Row label="Prioritar leitura direita para a esquerda">
+            <Toggle
+              checked={settings.priorityRightToLeft}
+              onChange={(v) => update({ priorityRightToLeft: v })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Permitir rolagem horizontal para leitura de webtoon/manhwa.
+            </p>
+          </Row>
+
+          <Row label="Formato da leitura">
+            <select
+              value={settings.readingFormat}
+              onChange={(e) => update({ readingFormat: e.target.value as "normal" | "webtoon" })}
+              className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/30"
+            >
+              <option value="normal">Formato normal (scroll vertical)</option>
+              <option value="webtoon">Formato Webtoon (rolagem horizontal)</option>
+            </select>
+          </Row>
+
+          <Row label="Método de troca de página">
+            <select
+              value={settings.pageTurningMethod}
+              onChange={(e) => update({ pageTurningMethod: e.target.value as "touchCorners" | "volumeButtons" | "both" })}
+              className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/30"
+            >
+              <option value="touchCorners">Toque nos cantos</option>
+              <option value="volumeButtons">Botões de volume</option>
+              <option value="both">Ambas as opções</option>
+            </select>
+          </Row>
         </section>
 
         <section className="mt-8 space-y-4">
