@@ -71,6 +71,9 @@ function Reader() {
   const previous = chapters?.previous ?? null;
   const next = chapters?.next ?? null;
 
+  // Determinar direção da leitura baseada nas configurações
+  const readingDirection = settings.priorityRightToLeft ? "rtl" : "ltr";
+
   // State for reading settings panel
   const [showReadingSettings, setShowReadingSettings] = useState(false);
 
@@ -267,7 +270,7 @@ function Reader() {
           </div>
         )}
 
-        <div className={`flex flex-col ${settings.gap ? "gap-2" : "gap-0"}`}>
+        <div className={settings.gap ? "flex flex-col gap-2" : "flex flex-col"} dir={readingDirection}>
           {(data?.pages ?? []).map((src, pageIndex) => (
             <img
               key={`${chapterId}-${pageIndex}`}
