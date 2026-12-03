@@ -22,7 +22,13 @@ const FEED_LANGUAGE_QUERY = FEED_LANGUAGES.map((lang) => `&translatedLanguage[]=
 const COMICK_API = "https://api.comick.io";
 const COMICK_PREFIX = "cmk:";
 const COMICK_LANGUAGES = ["pt-br", "pt"] as const;
-const COMICK_TIMEOUT_MS = 6000;
+const COMICK_TIMEOUT_MS = 4000;
+
+// Fonte terciária (EN) para completar obras licenciadas que a MangaDex não tem.
+// O Mangapill é estável hoje, mas continua sendo best-effort: se falhar, ignora.
+const MANGAPILL_API = "https://mangapill.com";
+const MANGAPILL_PREFIX = "mp:";
+const MANGAPILL_TIMEOUT_MS = 8000;
 
 export type MangaSummary = {
   id: string;
@@ -55,11 +61,12 @@ function normalizeUuid(value: unknown): string | null {
   return typeof value === "string" && UUID_RE.test(value) ? value : null;
 }
 
-/** Aceita IDs da MangaDex (UUID) e do Comick (`cmk:<hid>`). */
+/** Aceita IDs da MangaDex (UUID), do Comick (`cmk:<hid>`) e do Mangapill (`mp:<key>~<slug>`). */
 function normalizeChapterId(value: unknown): string | null {
   const uuid = normalizeUuid(value);
   if (uuid) return uuid;
   if (typeof value === "string" && /^cmk:[A-Za-z0-9_-]+$/.test(value)) return value;
+  if (typeof value === "string" && /^mp:[A-Za-z0-9-]+~[A-Za-z0-9._-]+$/.test(value)) return value;
   return null;
 }
 
@@ -480,15 +487,35 @@ async function comickFetch(path: string): Promise<any | null> {
   }
 }
 
+/** Títulos da obra ordenados por utilidade de busca (inglês/romaji primeiro). */
 function collectTitles(attributes: Record<string, any> | null): string[] {
   if (!attributes) return [];
   const titleMap = (attributes["title"] ?? {}) as Record<string, string>;
-  const altTitles = ((attributes["altTitles"] ?? []) as Record<string, string>[]).flatMap((entry) =>
-    Object.values(entry),
-  );
-  return [...Object.values(titleMap), ...altTitles].filter(
-    (title): title is string => typeof title === "string" && title.trim().length > 0,
-  );
+  const altTitles = (attributes["altTitles"] ?? []) as Record<string, string>[];
+
+  const pairs: Array<{ lang: string; title: string }> = [];
+  const add = (lang: string, value: unknown) => {
+    if (typeof value === "string" && value.trim()) pairs.push({ lang, title: value.trim() });
+  };
+  for (const [lang, value] of Object.entries(titleMap)) add(lang, value);
+  for (const entry of altTitles) for (const [lang, value] of Object.entries(entry)) add(lang, value);
+
+  const priority = ["en", "ja-ro", "pt-br", "pt", "es", "es-la", "ja"];
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const lang of priority) {
+    for (const pair of pairs) {
+      if (pair.lang !== lang || seen.has(pair.title)) continue;
+      seen.add(pair.title);
+      ordered.push(pair.title);
+    }
+  }
+  for (const pair of pairs) {
+    if (seen.has(pair.title)) continue;
+    seen.add(pair.title);
+    ordered.push(pair.title);
+  }
+  return ordered;
 }
 
 type ComickManga = { hid: string; slug: string; title: string };
@@ -498,7 +525,7 @@ async function findComickManga(titles: string[]): Promise<ComickManga | null> {
   const bases = new Set(titles.map(baseTitle).filter(Boolean));
   if (!bases.size) return null;
 
-  const query = [...titles].sort((a, b) => b.length - a.length)[0]!;
+  const query = titles[0]!;
   const json = await cached(`comick-search:${baseTitle(query)}`, 30 * 60 * 1000, () =>
     comickFetch(`/v1.0/search?q=${encodeURIComponent(query)}&limit=8`),
   );
@@ -560,13 +587,189 @@ async function fetchComickChapters(manga: ComickManga): Promise<ChapterItem[]> {
   return items;
 }
 
+// ---------------------------------------------------------------------------
+// Fonte terciária: Mangapill (EN). Best-effort — usada só para fechar buracos.
+// ---------------------------------------------------------------------------
+type AggregatorManga = { id: string; slug: string; title: string; titles: string[] };
+
+function isMangapillChapterId(id: string): boolean {
+  return id.startsWith(MANGAPILL_PREFIX);
+}
+
+function mangapillChapterId(key: string, slug: string): string {
+  return `${MANGAPILL_PREFIX}${key}~${slug}`;
+}
+
+function parseMangapillChapterId(id: string): { key: string; slug: string } | null {
+  if (!isMangapillChapterId(id)) return null;
+  const body = id.slice(MANGAPILL_PREFIX.length);
+  const separator = body.indexOf("~");
+  if (separator <= 0) return null;
+  return { key: body.slice(0, separator), slug: body.slice(separator + 1) };
+}
+
+async function mangapillFetch(path: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${MANGAPILL_API}${path}`, {
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "text/html,application/xhtml+xml",
+        Referer: `${MANGAPILL_API}/`,
+      },
+      signal: AbortSignal.timeout(MANGAPILL_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+/** Extrai os resultados de busca (id, slug e títulos) do HTML do Mangapill. */
+function parseMangapillSearch(html: string): AggregatorManga[] {
+  const results = new Map<string, AggregatorManga>();
+  const linkRe = /href="\/manga\/(\d+)\/([^"]+)"/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = linkRe.exec(html))) {
+    const id = match[1]!;
+    const slug = match[2]!;
+    if (results.has(id)) continue;
+
+    // O bloco do card tem o título principal e, logo abaixo, o alternativo.
+    const window = html.slice(match.index, match.index + 1200);
+    const primary = window.match(/<div class="mt-3[^"]*">([^<]+)<\/div>/)?.[1];
+    const secondary = window.match(/<div class="line-clamp-2 text-xs[^"]*">([^<]+)<\/div>/)?.[1];
+    const title = (primary ?? secondary ?? slug.replace(/-/g, " ")).trim();
+    const titles = [primary, secondary, slug.replace(/-/g, " ")]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value));
+
+    results.set(id, { id, slug, title, titles });
+  }
+
+  return [...results.values()];
+}
+
+/** Encontra a ficha do Mangapill pelo título (ou título alternativo) da obra. */
+async function findMangapillManga(titles: string[]): Promise<AggregatorManga | null> {
+  const bases = new Set(titles.map(baseTitle).filter(Boolean));
+  if (!bases.size) return null;
+
+  const query = titles[0]!;
+  const html = await cached(`mangapill-search:${baseTitle(query)}`, 30 * 60 * 1000, () =>
+    mangapillFetch(`/search?q=${encodeURIComponent(query)}`),
+  );
+  if (!html) return null;
+
+  const results = parseMangapillSearch(html);
+  if (!results.length) return null;
+
+  // 1) Casamento exato por título principal ou alternativo.
+  for (const result of results) {
+    const names = [...result.titles, result.slug.replace(/-/g, " ")];
+    if (names.some((name) => bases.has(baseTitle(name)))) return result;
+  }
+
+  // 2) Se a busca retornou uma única obra, ela é a melhor aposta.
+  if (results.length === 1) return results[0]!;
+
+  // 3) Casamento parcial: escolhe o resultado com mais palavras em comum.
+  const queryTokens = new Set(baseTitle(query).split(" ").filter(Boolean));
+  let best: { manga: AggregatorManga; score: number } | null = null;
+  for (const result of results) {
+    const score = Math.max(
+      ...result.titles.map((name) => {
+        const tokens = new Set(baseTitle(name).split(" ").filter(Boolean));
+        let overlap = 0;
+        for (const token of queryTokens) if (tokens.has(token)) overlap++;
+        return queryTokens.size ? overlap / queryTokens.size : 0;
+      }),
+    );
+    if (score >= 0.6 && (!best || score > best.score)) best = { manga: result, score };
+  }
+
+  return best?.manga ?? null;
+}
+
+/** Lista os capítulos do Mangapill e converte para o formato do app. */
+async function fetchMangapillChapters(manga: AggregatorManga): Promise<ChapterItem[]> {
+  const html = await cached(`mangapill-chapters:${manga.id}`, 10 * 60 * 1000, () =>
+    mangapillFetch(`/manga/${manga.id}/${manga.slug}`),
+  );
+  if (!html) return [];
+
+  const items: ChapterItem[] = [];
+  const seen = new Set<string>();
+  const linkRe = /href="\/chapters\/([^"/]+)\/([^"]+)"/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = linkRe.exec(html))) {
+    const key = match[1]!;
+    const slug = match[2]!;
+    const id = mangapillChapterId(key, slug);
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const numberMatch = slug.match(/chapter[-_]?([0-9]+(?:\.[0-9]+)?)/i);
+    const number = numberMatch?.[1] ?? null;
+
+    items.push({
+      id,
+      chapter: number,
+      volume: null,
+      title: null,
+      // O Mangapill publica em inglês; o selo EN deixa isso explícito.
+      language: "en",
+      // Não sabemos a contagem antes de abrir; 1 marca como legível e o leitor
+      // mostra a contagem real depois de carregar.
+      pages: 1,
+      publishedAt: "",
+      externalUrl: null,
+      group: "Mangapill",
+      sourceIds: [id],
+    });
+  }
+
+  return items;
+}
+
+/** Extrai as páginas de um capítulo do Mangapill. */
+async function getMangapillChapterPages(chapterId: string) {
+  const parsed = parseMangapillChapterId(chapterId);
+  if (!parsed) throw new Error("Capítulo não encontrado");
+
+  const html = await cached(`mangapill-pages:${chapterId}`, 5 * 60 * 1000, () =>
+    mangapillFetch(`/chapters/${parsed.key}/${parsed.slug}`),
+  );
+  if (!html) throw new Error("Capítulo não encontrado");
+
+  const urls: string[] = [];
+  const imgRe = /<img[^>]+class="[^"]*js-page[^"]*"[^>]+(?:data-src|src)="(https?:\/\/[^"]+)"/gi;
+  let match: RegExpExecArray | null;
+  while ((match = imgRe.exec(html))) urls.push(match[1]!);
+
+  const numberMatch = parsed.slug.match(/chapter[-_]?([0-9]+(?:\.[0-9]+)?)/i);
+
+  return {
+    externalUrl: null,
+    pages: urls.map((url) => `/api/public/img?url=${encodeURIComponent(url)}`),
+    pageCount: urls.length,
+    chapter: numberMatch?.[1] ?? null,
+    volume: null,
+    title: null,
+    language: "en",
+    mangaId: null,
+  };
+}
+
 async function buildChapterFeed(mangaId: string): Promise<{
   items: ChapterItem[];
   truncated: boolean;
   gaps: ChapterGap[];
   coverage: ChapterCoverage;
 }> {
-  return cached(`feed-merged-v3:${mangaId}`, 5 * 60 * 1000, async () => {
+  return cached(`feed-merged-v4:${mangaId}`, 5 * 60 * 1000, async () => {
     const related = await findRelatedIds(mangaId);
     const ids = [mangaId, ...related];
 
@@ -582,18 +785,32 @@ async function buildChapterFeed(mangaId: string): Promise<{
     // 1) MangaDex: PT primeiro, EN/ES preenchem buracos.
     let items = mergeChapterSources(mangadexItems);
 
-    // 2) Comick: só quando ainda restam buracos, e nunca bloqueia o app.
-    const needsComick = findChapterGaps(items).length > 0 || chapterCoverage(items).ratio < 0.95;
-    if (needsComick) {
-      try {
-        const titles = collectTitles(await getMangaAttributes(mangaId));
-        const comick = titles.length ? await findComickManga(titles) : null;
-        if (comick) {
-          const extra = await fetchComickChapters(comick);
-          if (extra.length) items = mergeChapterSources([...mangadexItems, ...extra]);
-        }
-      } catch {
-        // Comick é apenas um complemento.
+    const needsMore = () =>
+      findChapterGaps(items).length > 0 || chapterCoverage(items).ratio < 0.95;
+
+    if (needsMore()) {
+      const titles = collectTitles(await getMangaAttributes(mangaId));
+
+      if (titles.length) {
+        // 2) Comick (PT) e 3) Mangapill (EN) rodam em paralelo. Cada um falha
+        // em silêncio; o que responder é mesclado. Mangapill cobre obras
+        // licenciadas que a MangaDex não possui.
+        const [comick, mangapill] = await Promise.allSettled([
+          (async () => {
+            const manga = await findComickManga(titles);
+            return manga ? fetchComickChapters(manga) : [];
+          })(),
+          (async () => {
+            const manga = await findMangapillManga(titles);
+            return manga ? fetchMangapillChapters(manga) : [];
+          })(),
+        ]);
+
+        const extra = [
+          ...(comick.status === "fulfilled" ? comick.value : []),
+          ...(mangapill.status === "fulfilled" ? mangapill.value : []),
+        ];
+        if (extra.length) items = mergeChapterSources([...items, ...extra]);
       }
     }
 
@@ -615,8 +832,12 @@ export const getChapters = createServerFn({ method: "GET" })
     let mangaId = data.id;
     let meta: ChapterMeta | null = null;
 
-    // Capítulos do Comick usam IDs próprios e não têm metadados na MangaDex.
-    if (data.chapterId && !isComickChapterId(data.chapterId)) {
+    // Capítulos do Comick/Mangapill usam IDs próprios e não têm metadados na MangaDex.
+    if (
+      data.chapterId &&
+      !isComickChapterId(data.chapterId) &&
+      !isMangapillChapterId(data.chapterId)
+    ) {
       meta = await getChapterMeta(data.chapterId);
       if (!meta) throw new Error("Capítulo não encontrado");
       mangaId = mangaId ?? meta.mangaId;
@@ -717,6 +938,9 @@ export const getChapterPages = createServerFn({ method: "GET" })
     return { chapterId };
   })
   .handler(async ({ data }) => {
+    if (isMangapillChapterId(data.chapterId)) {
+      return getMangapillChapterPages(data.chapterId);
+    }
     if (isComickChapterId(data.chapterId)) {
       return getComickChapterPages(data.chapterId);
     }

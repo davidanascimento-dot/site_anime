@@ -225,7 +225,9 @@ function Reader() {
               Você está no capítulo {current.chapter ?? "?"}
               {` · ${langLabel(current.language)}`}
               {current.group ? ` · ${current.group}` : ""}
-              {current.pages > 0 ? ` · ${current.pages} páginas` : ""}
+              {(data?.pageCount ?? (current.pages > 1 ? current.pages : 0)) > 0
+                ? ` · ${data?.pageCount ?? current.pages} páginas`
+                : ""}
             </p>
           )}
         </section>
