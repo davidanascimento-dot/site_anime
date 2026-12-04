@@ -1007,7 +1007,10 @@ export const getChapterPages = createServerFn({ method: "GET" })
 
     const dataFiles = (home.chapter?.data as string[] | undefined) ?? [];
     const saverFiles = (home.chapter?.dataSaver as string[] | undefined) ?? [];
-    const useSaver = dataFiles.length === 0 && saverFiles.length > 0;
+    // Preferimos sempre a versão "data-saver" (arquivos menores) porque o
+    // leitor mostra as páginas na largura da tela — a diferença visual é
+    // mínima e o carregamento fica bem mais rápido, principalmente no celular.
+    const useSaver = saverFiles.length > 0;
     const files = useSaver ? saverFiles : dataFiles;
     const folder = useSaver ? "data-saver" : "data";
 

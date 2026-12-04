@@ -122,6 +122,48 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  // Recuperação de deploy: se o HTML em cache apontar para um chunk antigo
+  // que já não existe mais (404), recarregamos uma única vez para pegar o
+  // HTML novo em vez de mostrar "This page didn't load".
+  useEffect(() => {
+    const KEY = "chunk-reload-at";
+    function reloadOnce() {
+      try {
+        const last = Number(window.sessionStorage.getItem(KEY) ?? "0");
+        if (Date.now() - last < 20_000) return;
+        window.sessionStorage.setItem(KEY, String(Date.now()));
+      } catch {
+        // sessionStorage indisponível: segue com o reload mesmo assim.
+      }
+      window.location.reload();
+    }
+    function isChunkError(value: unknown): boolean {
+      const message = value instanceof Error ? value.message : String(value ?? "");
+      return /dynamically imported module|importing a module script failed|preload|chunk/i.test(
+        message,
+      );
+    }
+    function onPreloadError(event: Event) {
+      event.preventDefault();
+      reloadOnce();
+    }
+    function onError(event: ErrorEvent) {
+      if (isChunkError(event.error ?? event.message)) reloadOnce();
+    }
+    function onUnhandledRejection(event: PromiseRejectionEvent) {
+      if (isChunkError(event.reason)) reloadOnce();
+    }
+
+    window.addEventListener("vite:preloadError", onPreloadError);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+      window.removeEventListener("vite:preloadError", onPreloadError);
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

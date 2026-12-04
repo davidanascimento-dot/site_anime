@@ -6,7 +6,6 @@ import {
   ArrowRightLeft,
   BookOpen,
   ChevronLeft,
-  ChevronRight,
   ExternalLink,
   ScrollText,
   X,
@@ -169,6 +168,20 @@ function Reader() {
     return () => el.removeEventListener("wheel", onWheel);
   }, [isPaged, pageIndex, pages.length, previous, next]);
 
+  // Pré-carrega as próximas páginas para a troca ser instantânea: quando você
+  // avança, a imagem já está no cache do navegador.
+  useEffect(() => {
+    if (!isPaged || pages.length === 0) return;
+    const targets = [pageIndex + 1, pageIndex + 2].filter(
+      (target) => target >= 0 && target < pages.length,
+    );
+    for (const target of targets) {
+      const image = new Image();
+      image.decoding = "async";
+      image.src = pages[target] as string;
+    }
+  }, [isPaged, pageIndex, pages]);
+
   useEffect(() => {
     if (!modeOpen) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -235,6 +248,16 @@ function Reader() {
     setPageIndex(best);
   }
 
+  // Clique/toque nas laterais troca de página, sem botões visíveis.
+  // Lado esquerdo = próxima (leitura RTL), lado direito = anterior.
+  function handlePagerClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!isPaged) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    if (x < rect.width * 0.35) turnPage(1);
+    else if (x > rect.width * 0.65) turnPage(-1);
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-white/5 bg-background/90 backdrop-blur-xl">
@@ -296,48 +319,33 @@ function Reader() {
         {pages.length > 0 &&
           (isPaged ? (
             <>
-              <div className="relative">
-                <div
-                  ref={pagerRef}
-                  dir="rtl"
-                  onScroll={handlePagerScroll}
-                  className="no-scrollbar flex h-[calc(100dvh-8rem)] snap-x snap-mandatory overscroll-x-contain overflow-x-auto"
-                >
-                  {pages.map((src, pageIdx) => (
-                    <div
-                      key={`${chapterId}-${pageIdx}`}
-                      className="flex h-full w-full shrink-0 snap-center items-center justify-center"
-                    >
-                      <img
-                        src={src}
-                        alt={`Página ${pageIdx + 1}`}
-                        loading={pageIdx < 2 ? "eager" : "lazy"}
-                        className="max-h-full max-w-full object-contain"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                {/* Setas para mouse/PC (no toque continua valendo o swipe). */}
-                <button
-                  type="button"
-                  onClick={() => turnPage(1)}
-                  aria-label="Próxima página"
-                  className="absolute left-1 top-1/2 hidden -translate-y-1/2 place-items-center rounded-full bg-black/55 p-2 text-white ring-1 ring-white/15 transition hover:bg-black/75 md:grid"
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => turnPage(-1)}
-                  aria-label="Página anterior"
-                  className="absolute right-1 top-1/2 hidden -translate-y-1/2 place-items-center rounded-full bg-black/55 p-2 text-white ring-1 ring-white/15 transition hover:bg-black/75 md:grid"
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
+              <div
+                ref={pagerRef}
+                dir="rtl"
+                onScroll={handlePagerScroll}
+                onClick={handlePagerClick}
+                className="no-scrollbar flex h-[calc(100dvh-8rem)] touch-pan-x snap-x snap-mandatory overscroll-x-contain overflow-x-auto"
+              >
+                {pages.map((src, pageIdx) => (
+                  <div
+                    key={`${chapterId}-${pageIdx}`}
+                    className="flex h-full w-full shrink-0 snap-center items-center justify-center"
+                  >
+                    <img
+                      src={src}
+                      alt={`Página ${pageIdx + 1}`}
+                      loading={pageIdx < 2 ? "eager" : "lazy"}
+                      decoding="async"
+                      fetchPriority={pageIdx <= 1 ? "high" : "auto"}
+                      draggable={false}
+                      className="max-h-full max-w-full select-none object-contain"
+                    />
+                  </div>
+                ))}
               </div>
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 Página {Math.min(pageIndex + 1, pages.length)} de {pages.length}
+                <span className="hidden sm:inline"> · clique nas laterais ou use ← →</span>
               </p>
             </>
           ) : (
@@ -348,30 +356,13 @@ function Reader() {
                   src={src}
                   alt={`Página ${pageIdx + 1}`}
                   loading={pageIdx < 2 ? "eager" : "lazy"}
+                  decoding="async"
+                  fetchPriority={pageIdx === 0 ? "high" : "auto"}
                   className={verticalImgClass}
                 />
               ))}
             </div>
           ))}
-
-        <nav className="mt-8 flex items-center justify-between gap-3 px-2 pb-4">
-          <button
-            disabled={!previous}
-            onClick={() => previous && go(previous.id)}
-            className="inline-flex items-center gap-1 rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-white/5 disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4" />
-            Anterior
-          </button>
-          <button
-            disabled={!next}
-            onClick={() => next && go(next.id)}
-            className="inline-flex items-center gap-1 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-40"
-          >
-            Próximo
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </nav>
 
         <section className="mx-2 mb-12 rounded-2xl bg-card p-4 ring-1 ring-white/5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -423,6 +414,31 @@ function Reader() {
                 ? ` · ${data?.pageCount ?? current.pages} páginas`
                 : ""}
             </p>
+          )}
+
+          {(previous || next) && (
+            <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/5 pt-3 text-xs font-semibold">
+              {previous ? (
+                <button
+                  type="button"
+                  onClick={() => go(previous.id)}
+                  className="text-muted-foreground transition hover:text-foreground"
+                >
+                  ← Cap. anterior
+                </button>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <button
+                  type="button"
+                  onClick={() => go(next.id)}
+                  className="text-primary transition hover:brightness-110"
+                >
+                  Próximo capítulo →
+                </button>
+              ) : null}
+            </div>
           )}
         </section>
       </main>
