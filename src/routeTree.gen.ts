@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConfigRouteImport } from './routes/config'
 import { Route as FavoritosRouteImport } from './routes/favoritos'
 import { Route as MangasRouteImport } from './routes/mangas'
+import { Route as ProximosCapitulosRouteImport } from './routes/proximos-capitulos'
 import { Route as MangaIdRouteImport } from './routes/manga.$id'
 import { Route as ReadChapterIdRouteImport } from './routes/read.$chapterId'
 import { Route as ApiPublicImgRouteImport } from './routes/api/public/img'
@@ -37,6 +38,11 @@ const MangasRoute = MangasRouteImport.update({
   path: '/mangas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProximosCapitulosRoute = ProximosCapitulosRouteImport.update({
+  id: '/proximos-capitulos',
+  path: '/proximos-capitulos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MangaIdRoute = MangaIdRouteImport.update({
   id: '/manga/$id',
   path: '/manga/$id',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/proximos-capitulos': typeof ProximosCapitulosRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
   '/api/public/img': typeof ApiPublicImgRoute
@@ -67,6 +74,7 @@ export interface FileRoutesByTo {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/proximos-capitulos': typeof ProximosCapitulosRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
   '/api/public/img': typeof ApiPublicImgRoute
@@ -77,6 +85,7 @@ export interface FileRoutesById {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/proximos-capitulos': typeof ProximosCapitulosRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
   '/api/public/img': typeof ApiPublicImgRoute
@@ -88,6 +97,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/proximos-capitulos'
     | '/manga/$id'
     | '/read/$chapterId'
     | '/api/public/img'
@@ -97,6 +107,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/proximos-capitulos'
     | '/manga/$id'
     | '/read/$chapterId'
     | '/api/public/img'
@@ -106,6 +117,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/proximos-capitulos'
     | '/manga/$id'
     | '/read/$chapterId'
     | '/api/public/img'
@@ -116,6 +128,7 @@ export interface RootRouteChildren {
   ConfigRoute: typeof ConfigRoute
   FavoritosRoute: typeof FavoritosRoute
   MangasRoute: typeof MangasRoute
+  ProximosCapitulosRoute: typeof ProximosCapitulosRoute
   MangaIdRoute: typeof MangaIdRoute
   ReadChapterIdRoute: typeof ReadChapterIdRoute
   ApiPublicImgRoute: typeof ApiPublicImgRoute
@@ -151,6 +164,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MangasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/proximos-capitulos': {
+      id: '/proximos-capitulos'
+      path: '/proximos-capitulos'
+      fullPath: '/proximos-capitulos'
+      preLoaderRoute: typeof ProximosCapitulosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/manga/$id': {
       id: '/manga/$id'
       path: '/manga/$id'
@@ -180,6 +200,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfigRoute: ConfigRoute,
   FavoritosRoute: FavoritosRoute,
   MangasRoute: MangasRoute,
+  ProximosCapitulosRoute: ProximosCapitulosRoute,
   MangaIdRoute: MangaIdRoute,
   ReadChapterIdRoute: ReadChapterIdRoute,
   ApiPublicImgRoute: ApiPublicImgRoute,

@@ -216,7 +216,7 @@ function Home() {
             ))}
           </Row>
 
-          <Row title="Próximos capítulos" action={{ to: "/mangas", label: "Ver tudo" }}>
+          <Row title="Próximos capítulos" action={{ to: "/proximos-capitulos", label: "Ver tudo" }}>
             {latestChaptersQuery.isLoading ? (
               <div className="flex gap-3 overflow-x-auto px-4 pb-1">
                 {Array.from({ length: 6 }).map((_, i) => (

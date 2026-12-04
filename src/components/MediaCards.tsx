@@ -80,7 +80,7 @@ export function Row({
   className,
 }: {
   title: string;
-  action?: { to: "/mangas" | "/favoritos"; label: string };
+  action?: { to: "/mangas" | "/proximos-capitulos" | "/favoritos"; label: string };
   children: React.ReactNode;
   className?: string;
 }) {
