@@ -133,12 +133,11 @@ function ProximosCapitulos() {
                     {chapter.mangaTitle.slice(0, 10)}
                   </div>
                 )}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
                 <span className="absolute bottom-2 left-2 z-20 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
                   Cap. {chapter.chapter ?? "?"}
                 </span>
               </div>
-              <p className="mt-2 line-clamp-1 text-[12px] font-semibold text-foreground/95 truncate leading-tight">
+              <p className="mt-2 line-clamp-1 text-[13px] font-bold text-white truncate leading-tight">
                 {chapter.mangaTitle}
               </p>
               {chapter.mangaDescription && (
@@ -146,12 +145,18 @@ function ProximosCapitulos() {
                   {chapter.mangaDescription.slice(0, 70)}
                 </p>
               )}
-              <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground/70">
-                <span className="flex items-center gap-1">
-                  <span className="text-white/60">{chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—"}</span>
-                  {chapter.group && <span className="ml-1 text-xs text-white/50">{chapter.group}</span>}
+              <div className="mt-2 flex items-center justify-between px-2 text-[11px]">
+                <span className="flex items-center gap-1 px-2 py-1 rounded bg-black/50 text-white font-medium">
+                  {chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—"}
                 </span>
-                <span className="text-white/50">Lançamento</span>
+                {chapter.group && (
+                  <span className="flex items-center gap-1 px-2 py-1 rounded bg-black/40 text-white/70 text-xs">
+                    {chapter.group}
+                  </span>
+                )}
+                <span className="flex items-center gap-1 px-2 py-1 rounded bg-black/40 text-white/60 text-xs">
+                  Lançamento
+                </span>
               </div>
             </Link>
           ))}
