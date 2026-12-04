@@ -232,13 +232,29 @@ export function MangaBrowser({ term }: { term: string }) {
                   key={item.id}
                   type="button"
                   onClick={() => setCategory(item)}
-                  className={`group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02] bg-[${item.color}]`}
+                  className="group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02]"
+                  style={{ backgroundColor: item.color }}
                 >
-                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-[${item.color}] p-0">
-                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[${item.color}]/90 via-[${item.color}]/40 to-transparent" />
+                  <div
+                    className="relative aspect-[2/1] overflow-hidden rounded-xl p-0"
+                    style={{ backgroundColor: item.color }}
+                  >
+                    {/* Gradiente de transição entre a cor do fundo e a imagem */}
+                    <span
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        backgroundImage: `linear-gradient(90deg, ${item.color}e6 0%, ${item.color}66 75%, transparent 100%)`,
+                      }}
+                    />
                     {cover ? (
                       <div
-                        className="absolute right-0 top-0 h-full w-[55%] bg-[url('${cover}')] bg-cover bg-center clip-[polygon(40%_0,100%_0,100%_100%,0_100%)] opacity-95 transition duration-300 group-hover:scale-105"
+                        className="absolute right-0 top-0 h-full w-[55%] opacity-95 transition duration-300 group-hover:scale-105"
+                        style={{
+                          backgroundImage: `url(${cover})`,
+                          backgroundSize: "cover",
+                          backgroundPosition: "center",
+                          clipPath: "polygon(40% 0, 100% 0, 100% 100%, 0 100%)",
+                        }}
                       />
                     ) : null}
                     <span className="relative z-10 pl-4 text-2xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
