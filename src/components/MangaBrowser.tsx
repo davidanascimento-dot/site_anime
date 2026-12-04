@@ -234,7 +234,7 @@ export function MangaBrowser({ term }: { term: string }) {
                   onClick={() => setCategory(item)}
                   className={`group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02]`}
                 >
-                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-gradient-to-br ${item.gradient}">
+                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-white/5">
                     {cover ? (
                       <img
                         src={cover}
@@ -242,11 +242,11 @@ export function MangaBrowser({ term }: { term: string }) {
                         loading="eager"
                         decoding="async"
                         fetchPriority="low"
-                        className="absolute inset-0 h-full w-full object-cover object-top opacity-90 transition duration-300 group-hover:scale-105"
+                        className="absolute inset-0 h-full w-full object-cover object-top opacity-95 transition duration-300 group-hover:scale-105"
                       />
                     ) : null}
-                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
-                    <span className="absolute left-4 bottom-4 z-10 text-lg font-bold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
+                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/0" />
+                    <span className="absolute left-4 bottom-5 z-10 text-xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
                       {item.label}
                     </span>
                   </div>
