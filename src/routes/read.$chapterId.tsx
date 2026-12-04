@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRightLeft,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ExternalLink,
   ScrollText,
+  X,
 } from "lucide-react";
 import { getChapterPages, getChapters } from "@/lib/manga.functions";
 import { saveProgress, useSettings, type ReadingMode } from "@/lib/local-store";
@@ -64,6 +65,7 @@ function Reader() {
   const [modeOpen, setModeOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<ReadingMode>(settings.readingMode);
   const [pageIndex, setPageIndex] = useState(0);
+  const pagerRef = useRef<HTMLDivElement | null>(null);
 
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["pages", chapterId],
@@ -90,6 +92,15 @@ function Reader() {
   const previous = chapters?.previous ?? null;
   const next = chapters?.next ?? null;
   const pages = data?.pages ?? [];
+
+  const isPaged = settings.readingMode === "rtl";
+  const verticalGap = settings.readingMode === "standard" ? settings.gap : false;
+  const verticalImgClass =
+    settings.readingMode === "webtoon"
+      ? "w-full"
+      : settings.fit === "full"
+        ? "mx-auto h-screen w-auto"
+        : "w-full";
 
   useEffect(() => {
     if (!mangaId || !data) return;
@@ -123,12 +134,40 @@ function Reader() {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) {
         return;
       }
-      if (event.key === "ArrowLeft" && previous) go(previous.id);
-      if (event.key === "ArrowRight" && next) go(next.id);
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        if (isPaged) turnPage(1);
+        else if (previous) go(previous.id);
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        if (isPaged) turnPage(-1);
+        else if (next) go(next.id);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  // No PC, a roda do mouse vira troca de página no modo horizontal.
+  useEffect(() => {
+    if (!isPaged) return;
+    const el = pagerRef.current;
+    if (!el) return;
+
+    let lastTurn = 0;
+    function onWheel(event: WheelEvent) {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now - lastTurn < 350) return;
+      lastTurn = now;
+      turnPage(event.deltaY > 0 ? 1 : -1);
+    }
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [isPaged, pageIndex, pages.length, previous, next]);
 
   useEffect(() => {
     if (!modeOpen) return;
@@ -141,6 +180,28 @@ function Reader() {
 
   function go(id: string) {
     navigate({ to: "/read/$chapterId", params: { chapterId: id }, search: { m: mangaId, cover, title } });
+  }
+
+  function goToPage(target: number) {
+    const child = pagerRef.current?.children[target] as HTMLElement | undefined;
+    if (!child) return;
+    child.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    setPageIndex(target);
+  }
+
+  /** delta +1 = próxima página; no modo RTL ela fica à esquerda. */
+  function turnPage(delta: 1 | -1) {
+    if (!isPaged || pages.length === 0) return;
+    const target = pageIndex + delta;
+    if (target < 0) {
+      if (previous) go(previous.id);
+      return;
+    }
+    if (target >= pages.length) {
+      if (next) go(next.id);
+      return;
+    }
+    goToPage(target);
   }
 
   function openMode() {
@@ -173,15 +234,6 @@ function Reader() {
 
     setPageIndex(best);
   }
-
-  const isPaged = settings.readingMode === "rtl";
-  const verticalGap = settings.readingMode === "standard" ? settings.gap : false;
-  const verticalImgClass =
-    settings.readingMode === "webtoon"
-      ? "w-full"
-      : settings.fit === "full"
-        ? "mx-auto h-screen w-auto"
-        : "w-full";
 
   return (
     <div className="min-h-screen bg-background">
@@ -244,24 +296,45 @@ function Reader() {
         {pages.length > 0 &&
           (isPaged ? (
             <>
-              <div
-                dir="rtl"
-                onScroll={handlePagerScroll}
-                className="no-scrollbar flex h-[calc(100dvh-8rem)] snap-x snap-mandatory overflow-x-auto"
-              >
-                {pages.map((src, pageIdx) => (
-                  <div
-                    key={`${chapterId}-${pageIdx}`}
-                    className="flex h-full w-full shrink-0 snap-center items-center justify-center"
-                  >
-                    <img
-                      src={src}
-                      alt={`Página ${pageIdx + 1}`}
-                      loading={pageIdx < 2 ? "eager" : "lazy"}
-                      className="max-h-full max-w-full object-contain"
-                    />
-                  </div>
-                ))}
+              <div className="relative">
+                <div
+                  ref={pagerRef}
+                  dir="rtl"
+                  onScroll={handlePagerScroll}
+                  className="no-scrollbar flex h-[calc(100dvh-8rem)] snap-x snap-mandatory overscroll-x-contain overflow-x-auto"
+                >
+                  {pages.map((src, pageIdx) => (
+                    <div
+                      key={`${chapterId}-${pageIdx}`}
+                      className="flex h-full w-full shrink-0 snap-center items-center justify-center"
+                    >
+                      <img
+                        src={src}
+                        alt={`Página ${pageIdx + 1}`}
+                        loading={pageIdx < 2 ? "eager" : "lazy"}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Setas para mouse/PC (no toque continua valendo o swipe). */}
+                <button
+                  type="button"
+                  onClick={() => turnPage(1)}
+                  aria-label="Próxima página"
+                  className="absolute left-1 top-1/2 hidden -translate-y-1/2 place-items-center rounded-full bg-black/55 p-2 text-white ring-1 ring-white/15 transition hover:bg-black/75 md:grid"
+                >
+                  <ChevronLeft className="h-6 w-6" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => turnPage(-1)}
+                  aria-label="Página anterior"
+                  className="absolute right-1 top-1/2 hidden -translate-y-1/2 place-items-center rounded-full bg-black/55 p-2 text-white ring-1 ring-white/15 transition hover:bg-black/75 md:grid"
+                >
+                  <ChevronRight className="h-6 w-6" />
+                </button>
               </div>
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 Página {Math.min(pageIndex + 1, pages.length)} de {pages.length}
@@ -387,7 +460,17 @@ function Reader() {
             className="w-full max-w-sm rounded-3xl bg-[#1b1b1b] p-5 ring-1 ring-white/10"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 className="text-2xl font-semibold text-white">Modo de leitura</h2>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-2xl font-semibold text-white">Modo de leitura</h2>
+              <button
+                type="button"
+                onClick={() => setModeOpen(false)}
+                aria-label="Fechar"
+                className="rounded-full p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
             <div className="mt-5 space-y-3">
               {MODE_OPTIONS.map(({ id, label, Icon }) => (
                 <button
