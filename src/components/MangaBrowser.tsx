@@ -3,10 +3,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { searchManga, getCategoryCovers } from "@/lib/manga.functions";
-import { searchAnime } from "@/lib/anime.functions";
 import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 
-type BrowseTab = "tudo" | "animes" | "mangas";
+type BrowseTab = "tudo" | "mangas";
 
 type Category = {
   id: string;
@@ -19,7 +18,6 @@ type Category = {
 
 const TABS: Array<{ id: BrowseTab; label: string }> = [
   { id: "tudo", label: "Tudo" },
-  { id: "animes", label: "Animes" },
   { id: "mangas", label: "Mangás" },
 ];
 
@@ -125,18 +123,7 @@ export function MangaBrowser({ term }: { term: string }) {
   const query = useDebounced(term);
   const searching = query.trim().length > 0;
 
-  const mode: "manga" | "anime" | null = searching
-    ? tab === "animes"
-      ? "anime"
-      : "manga"
-    : category
-      ? tab === "animes"
-        ? "anime"
-        : "manga"
-      : null;
-
   const fetchManga = useServerFn(searchManga);
-  const fetchAnime = useServerFn(searchAnime);
   const fetchCategoryCovers = useServerFn(getCategoryCovers);
 
   const coversQuery = useQuery({
@@ -144,7 +131,7 @@ export function MangaBrowser({ term }: { term: string }) {
     queryFn: () => fetchCategoryCovers({ data: {} }),
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000,
-    enabled: mode === null,
+    enabled: !searching && !category,
   });
 
   useEffect(() => {
@@ -167,37 +154,16 @@ export function MangaBrowser({ term }: { term: string }) {
           genres: category?.mangaGenre ? [category.mangaGenre] : [],
         },
       }),
-    enabled: mode === "manga",
-    placeholderData: keepPreviousData,
-  });
-
-  const animeQuery = useQuery({
-    queryKey: ["browse-anime", query, category?.id ?? "", page],
-    queryFn: () =>
-      fetchAnime({
-        data: {
-          query,
-          page: page + 1,
-          rating: "",
-          genre: category?.animeGenre || "",
-        },
-      }),
-    enabled: mode === "anime",
+    enabled: searching || category !== null,
     placeholderData: keepPreviousData,
   });
 
   const mangaTotal = mangaQuery.data?.total ?? 0;
-  const animeItems = animeQuery.data?.items ?? [];
   const mangaItems = mangaQuery.data?.items ?? [];
-  const isFetching = mangaQuery.isFetching || animeQuery.isFetching;
+  const isFetching = mangaQuery.isFetching;
 
   const canPrevious = page > 0;
-  const canNext =
-    mode === "manga"
-      ? (page + 1) * LIMIT < mangaTotal
-      : mode === "anime"
-        ? Boolean(animeQuery.data?.hasNext)
-        : false;
+  const canNext = (page + 1) * LIMIT < mangaTotal;
 
   return (
     <section>
@@ -221,7 +187,7 @@ export function MangaBrowser({ term }: { term: string }) {
         })}
       </div>
 
-      {mode === null ? (
+      {!searching && !category ? (
         <div className="mt-7">
           <h2 className="text-3xl font-black tracking-tight">Categorias</h2>
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -257,7 +223,7 @@ export function MangaBrowser({ term }: { term: string }) {
                         WebkitBackdropFilter: "blur(20px)",
                       }}
                     />
-                    {/* Blur suave na borda esquerda da imagem */}
+                    {/* Box shadow com blur na borda da imagem */}
                     {cover ? (
                       <div
                         className="absolute right-0 top-0 h-full w-[55%] opacity-95 transition duration-300 group-hover:scale-105"
@@ -266,6 +232,7 @@ export function MangaBrowser({ term }: { term: string }) {
                           backgroundSize: "cover",
                           backgroundPosition: "center",
                           clipPath: "polygon(40% 0, 100% 0, 100% 100%, 0 100%)",
+                          boxShadow: "inset -20px 0 40px -10px rgba(0,0,0,0.6)",
                         }}
                       />
                     ) : null}
@@ -298,44 +265,28 @@ export function MangaBrowser({ term }: { term: string }) {
           </div>
 
           <p className="mt-1 text-sm text-muted-foreground">
-            {mode === "manga"
-              ? `${mangaTotal.toLocaleString("pt-BR")} obras`
-              : `${animeItems.length} títulos`}
+            {mangaTotal.toLocaleString("pt-BR")} obras
             {isFetching ? " · carregando..." : ""}
           </p>
 
-          <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {mode === "manga"
-              ? mangaItems.map((manga) => (
-                  <PosterCard
-                    key={manga.id}
-                    fluid
-                    kind="manga"
-                    id={manga.id}
-                    title={manga.title}
-                    cover={manga.cover}
-                    subtitle={[manga.authors[0], manga.year].filter(Boolean).join(" · ")}
-                  />
-                ))
-              : animeItems.map((anime) => (
-                  <PosterCard
-                    key={String(anime.id)}
-                    fluid
-                    kind="anime"
-                    id={String(anime.id)}
-                    title={anime.title}
-                    cover={anime.cover}
-                    subtitle={[anime.year, anime.episodes ? `${anime.episodes} eps` : anime.format]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  />
-                ))}
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {mangaItems.map((manga) => (
+              <PosterCard
+                key={manga.id}
+                fluid
+                kind="manga"
+                id={manga.id}
+                title={manga.title}
+                cover={manga.cover}
+                subtitle={[manga.authors[0], manga.year].filter(Boolean).join(" · ")}
+              />
+            ))}
 
-            {!mangaItems.length && !animeItems.length && isFetching ? (
-              <PosterSkeleton count={9} />
+            {!mangaItems.length && isFetching ? (
+              <PosterSkeleton count={8} />
             ) : null}
 
-            {!mangaItems.length && !animeItems.length && !isFetching ? (
+            {!mangaItems.length && !isFetching ? (
               <p className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
                 Nenhum resultado. Tente outro nome ou outra categoria.
               </p>
