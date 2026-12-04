@@ -13,7 +13,7 @@ type Category = {
   label: string;
   mangaGenre: string;
   animeGenre: string;
-  gradient: string;
+  color: string;
   initial: string;
 };
 
@@ -29,7 +29,7 @@ const CATEGORIES: Category[] = [
     label: "Aventura",
     mangaGenre: "Adventure",
     animeGenre: "Adventure",
-    gradient: "from-[#9ac7f2] via-[#5f93d3] to-[#315d92]",
+    color: "#6B9ACD",
     initial: "A",
   },
   {
@@ -37,7 +37,7 @@ const CATEGORIES: Category[] = [
     label: "Ação",
     mangaGenre: "Action",
     animeGenre: "Action",
-    gradient: "from-[#2b8492] via-[#155560] to-[#0b343d]",
+    color: "#355C72",
     initial: "A",
   },
   {
@@ -45,7 +45,7 @@ const CATEGORIES: Category[] = [
     label: "Comédia",
     mangaGenre: "Comedy",
     animeGenre: "Comedy",
-    gradient: "from-[#ee6b32] via-[#cd451d] to-[#8f2a10]",
+    color: "#AC3212",
     initial: "C",
   },
   {
@@ -53,7 +53,7 @@ const CATEGORIES: Category[] = [
     label: "Dublado",
     mangaGenre: "",
     animeGenre: "",
-    gradient: "from-[#45b67c] via-[#288a58] to-[#145c39]",
+    color: "#37985B",
     initial: "D",
   },
   {
@@ -61,7 +61,7 @@ const CATEGORIES: Category[] = [
     label: "Drama",
     mangaGenre: "Drama",
     animeGenre: "Drama",
-    gradient: "from-[#45536b] via-[#2c384b] to-[#19212e]",
+    color: "#243449",
     initial: "D",
   },
   {
@@ -69,7 +69,7 @@ const CATEGORIES: Category[] = [
     label: "Escolar",
     mangaGenre: "School Life",
     animeGenre: "Slice of Life",
-    gradient: "from-[#9a8f7c] via-[#6f6555] to-[#4a4238]",
+    color: "#594C4A",
     initial: "E",
   },
   {
@@ -77,7 +77,7 @@ const CATEGORIES: Category[] = [
     label: "Fantasia",
     mangaGenre: "Fantasy",
     animeGenre: "Fantasy",
-    gradient: "from-[#ff9630] via-[#e0660b] to-[#a43d05]",
+    color: "#F0781D",
     initial: "F",
   },
   {
@@ -85,7 +85,7 @@ const CATEGORIES: Category[] = [
     label: "Romance",
     mangaGenre: "Romance",
     animeGenre: "Romance",
-    gradient: "from-[#c3b4d2] via-[#927fa6] to-[#5d4d6d]",
+    color: "#92909F",
     initial: "R",
   },
   {
@@ -93,7 +93,7 @@ const CATEGORIES: Category[] = [
     label: "Slice Of Life",
     mangaGenre: "Slice of Life",
     animeGenre: "Slice of Life",
-    gradient: "from-[#f6aec5] via-[#e478a2] to-[#b54d78]",
+    color: "#E987A5",
     initial: "S",
   },
   {
@@ -101,7 +101,7 @@ const CATEGORIES: Category[] = [
     label: "Sobrenatural",
     mangaGenre: "Supernatural",
     animeGenre: "Supernatural",
-    gradient: "from-[#b1a3dc] via-[#7f6cb7] to-[#4f3f80]",
+    color: "#918BB1",
     initial: "S",
   },
 ];
@@ -232,21 +232,16 @@ export function MangaBrowser({ term }: { term: string }) {
                   key={item.id}
                   type="button"
                   onClick={() => setCategory(item)}
-                  className={`group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02] bg-transparent`}
+                  className={`group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02] bg-[${item.color}]`}
                 >
-                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-transparent">
+                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-[${item.color}] p-0">
+                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[${item.color}]/90 via-[${item.color}]/40 to-transparent" />
                     {cover ? (
-                      <img
-                        src={cover}
-                        alt=""
-                        loading="eager"
-                        decoding="async"
-                        fetchPriority="low"
-                        className="absolute inset-0 h-full w-full object-cover object-top opacity-95 transition duration-300 group-hover:scale-105"
+                      <div
+                        className="absolute right-0 top-0 h-full w-[55%] bg-[url('${cover}')] bg-cover bg-center clip-[polygon(40%_0,100%_0,100%_100%,0_100%)] opacity-95 transition duration-300 group-hover:scale-105"
                       />
                     ) : null}
-                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
-                    <span className="absolute left-4 bottom-5 z-10 text-xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+                    <span className="relative z-10 pl-4 text-2xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
                       {item.label}
                     </span>
                   </div>
