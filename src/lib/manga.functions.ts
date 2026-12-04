@@ -1296,19 +1296,20 @@ export type UpcomingChapter = {
 
 export const getUpcomingChapters = createServerFn({ method: "GET" })
   .inputValidator((input: { limit?: number; genre?: string; query?: string } | undefined) => ({
-    limit: Math.min(Math.max(input?.limit ?? 24, 1), 48),
+    limit: Math.min(Math.max(input?.limit ?? 48, 1), 96),
     genre: input?.genre ?? "",
     query: input?.query ?? "",
   }))
   .handler(async ({ data }) => {
     // Busca mangás populares primeiro, para garantir que sempre houverá capítulos
+    const mangasLimit = Math.min(data.limit * 2, 96);
     const mangasPath =
       `/manga?limit=${Math.min(data.limit, 24)}&order[followedCount]=desc` +
       `&contentRating[]=safe&contentRating[]=suggestive` +
       `&hasAvailableChapters=true&availableTranslatedLanguage[]=pt-br&availableTranslatedLanguage[]=pt` +
       `&includes[]=cover_art`;
 
-    const mangasJson = await cached(`upcoming-mangas:${data.limit}:${data.genre}`, 5 * 60 * 1000, () =>
+    const mangasJson = await cached(`upcoming-mangas:${mangasLimit}:${data.genre}`, 5 * 60 * 1000, () =>
       mdFetch(mangasPath),
     );
     const mangas = (mangasJson.data ?? []) as any[];
@@ -1371,5 +1372,12 @@ export const getUpcomingChapters = createServerFn({ method: "GET" })
       }
     }
 
-    return { items };
+    // Ordenar por data de lançamento (mais recente primeiro)
+    items.sort((a, b) => {
+      const dateA = new Date(a.publishedAt ?? 0).getTime();
+      const dateB = new Date(b.publishedAt ?? 0).getTime();
+      return dateB - dateA;
+    });
+
+    return { items: items.slice(0, data.limit) };
   });
