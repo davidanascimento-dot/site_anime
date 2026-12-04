@@ -2,7 +2,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import { searchManga } from "@/lib/manga.functions";
+import { searchManga, getCategoryCovers } from "@/lib/manga.functions";
 import { searchAnime } from "@/lib/anime.functions";
 import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 
@@ -137,6 +137,15 @@ export function MangaBrowser({ term }: { term: string }) {
 
   const fetchManga = useServerFn(searchManga);
   const fetchAnime = useServerFn(searchAnime);
+  const fetchCategoryCovers = useServerFn(getCategoryCovers);
+
+  const coversQuery = useQuery({
+    queryKey: ["category-covers"],
+    queryFn: () => fetchCategoryCovers({ data: {} }),
+    staleTime: 24 * 60 * 60 * 1000,
+    gcTime: 24 * 60 * 60 * 1000,
+    enabled: mode === null,
+  });
 
   useEffect(() => {
     setCategory(null);
@@ -216,22 +225,36 @@ export function MangaBrowser({ term }: { term: string }) {
         <div className="mt-7">
           <h2 className="text-3xl font-black tracking-tight">Categorias</h2>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {CATEGORIES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setCategory(item)}
-                className={`group relative aspect-[2/1] overflow-hidden rounded-2xl bg-gradient-to-br ${item.gradient} p-4 text-left ring-1 ring-white/10 transition hover:scale-[1.02]`}
-              >
-                <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_22%,rgba(255,255,255,0.35),transparent_58%)]" />
-                <span className="pointer-events-none absolute -right-3 -top-4 select-none text-[92px] font-black leading-none text-white/10">
-                  {item.initial}
-                </span>
-                <span className="relative z-10 text-lg font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
-                  {item.label}
-                </span>
-              </button>
-            ))}
+            {CATEGORIES.map((item) => {
+              const cover = coversQuery.data?.[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCategory(item)}
+                  className={`group relative flex aspect-[2/1] items-end overflow-hidden rounded-2xl bg-gradient-to-br ${item.gradient} p-4 text-left ring-1 ring-white/10 transition hover:scale-[1.02]`}
+                >
+                  {cover ? (
+                    <img
+                      src={cover}
+                      alt=""
+                      loading="eager"
+                      decoding="async"
+                      fetchPriority="low"
+                      className="absolute inset-0 h-full w-full object-cover object-top opacity-80 transition duration-500 group-hover:scale-105 group-hover:opacity-100"
+                    />
+                  ) : (
+                    <span className="pointer-events-none absolute -right-3 -top-4 select-none text-[92px] font-black leading-none text-white/10">
+                      {item.initial}
+                    </span>
+                  )}
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/5" />
+                  <span className="relative z-10 text-lg font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : (

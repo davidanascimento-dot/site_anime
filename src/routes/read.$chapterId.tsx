@@ -64,7 +64,11 @@ function Reader() {
   const [modeOpen, setModeOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<ReadingMode>(settings.readingMode);
   const [pageIndex, setPageIndex] = useState(0);
+  const [turnDirection, setTurnDirection] = useState<1 | -1>(1);
   const pagerRef = useRef<HTMLDivElement | null>(null);
+  const pageImageRef = useRef<HTMLImageElement | null>(null);
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["pages", chapterId],
@@ -93,6 +97,7 @@ function Reader() {
   const pages = data?.pages ?? [];
 
   const isPaged = settings.readingMode === "rtl";
+  const activePage = pages.length > 0 ? Math.min(pageIndex, pages.length - 1) : 0;
   const verticalGap = settings.readingMode === "standard" ? settings.gap : false;
   const verticalImgClass =
     settings.readingMode === "webtoon"
@@ -133,15 +138,26 @@ function Reader() {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) {
         return;
       }
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        if (isPaged) turnPage(1);
-        else if (previous) go(previous.id);
+      if (!isPaged) {
+        if (event.key === "ArrowLeft" && previous) {
+          event.preventDefault();
+          go(previous.id);
+        }
+        if (event.key === "ArrowRight" && next) {
+          event.preventDefault();
+          go(next.id);
+        }
+        return;
       }
-      if (event.key === "ArrowRight") {
+      // Leitura página a página: setas/roda seguem o fluxo normal da história
+      // (avançar = direita/baixo), inclusive no modo "Direita para esquerda".
+      if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) {
         event.preventDefault();
-        if (isPaged) turnPage(-1);
-        else if (next) go(next.id);
+        turnPage(1);
+      }
+      if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) {
+        event.preventDefault();
+        turnPage(-1);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -168,11 +184,11 @@ function Reader() {
     return () => el.removeEventListener("wheel", onWheel);
   }, [isPaged, pageIndex, pages.length, previous, next]);
 
-  // Pré-carrega as próximas páginas para a troca ser instantânea: quando você
+  // Pré-carrega as páginas vizinhas para a troca ser instantânea: quando você
   // avança, a imagem já está no cache do navegador.
   useEffect(() => {
     if (!isPaged || pages.length === 0) return;
-    const targets = [pageIndex + 1, pageIndex + 2].filter(
+    const targets = [pageIndex + 1, pageIndex + 2, pageIndex + 3, pageIndex - 1].filter(
       (target) => target >= 0 && target < pages.length,
     );
     for (const target of targets) {
@@ -181,6 +197,24 @@ function Reader() {
       image.src = pages[target] as string;
     }
   }, [isPaged, pageIndex, pages]);
+
+  // Anima a página que entra: no fluxo normal ela vem da direita para a
+  // esquerda, exatamente como virar a página de um mangá.
+  useEffect(() => {
+    if (!isPaged) return;
+    const image = pageImageRef.current;
+    if (!image || typeof image.animate !== "function") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const offset = turnDirection === 1 ? 26 : -26;
+    const animation = image.animate(
+      [
+        { transform: `translateX(${offset}px)`, opacity: 0.35 },
+        { transform: "translateX(0)", opacity: 1 },
+      ],
+      { duration: 170, easing: "cubic-bezier(0.22, 0.61, 0.36, 1)" },
+    );
+    return () => animation.cancel();
+  }, [pageIndex, turnDirection, isPaged]);
 
   useEffect(() => {
     if (!modeOpen) return;
@@ -195,14 +229,8 @@ function Reader() {
     navigate({ to: "/read/$chapterId", params: { chapterId: id }, search: { m: mangaId, cover, title } });
   }
 
-  function goToPage(target: number) {
-    const child = pagerRef.current?.children[target] as HTMLElement | undefined;
-    if (!child) return;
-    child.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-    setPageIndex(target);
-  }
-
-  /** delta +1 = próxima página; no modo RTL ela fica à esquerda. */
+  /** delta +1 = próxima página. A troca é feita por índice, sem depender do
+   *  comportamento de rolagem RTL do navegador (que abria na página errada). */
   function turnPage(delta: 1 | -1) {
     if (!isPaged || pages.length === 0) return;
     const target = pageIndex + delta;
@@ -214,7 +242,8 @@ function Reader() {
       if (next) go(next.id);
       return;
     }
-    goToPage(target);
+    setTurnDirection(delta);
+    setPageIndex(target);
   }
 
   function openMode() {
@@ -227,35 +256,38 @@ function Reader() {
     setModeOpen(false);
   }
 
-  function handlePagerScroll(event: React.UIEvent<HTMLDivElement>) {
-    const el = event.currentTarget;
-    const rect = el.getBoundingClientRect();
-    const center = rect.left + rect.width / 2;
-    let best = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-
-    // Mede pelo centro visível: funciona igual em navegadores com scroll RTL
-    // positivo ou negativo.
-    Array.from(el.children).forEach((child, index) => {
-      const childRect = (child as HTMLElement).getBoundingClientRect();
-      const distance = Math.abs(childRect.left + childRect.width / 2 - center);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = index;
-      }
-    });
-
-    setPageIndex(best);
-  }
-
   // Clique/toque nas laterais troca de página, sem botões visíveis.
-  // Lado esquerdo = próxima (leitura RTL), lado direito = anterior.
+  // Fluxo normal de leitura: lado direito = próxima, lado esquerdo = anterior.
   function handlePagerClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!isPaged) return;
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
-    if (x < rect.width * 0.35) turnPage(1);
-    else if (x > rect.width * 0.65) turnPage(-1);
+    if (x > rect.width * 0.6) turnPage(1);
+    else if (x < rect.width * 0.4) turnPage(-1);
+  }
+
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (!isPaged) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    swipeRef.current = { x: event.clientX, y: event.clientY };
+    suppressClickRef.current = false;
+  }
+
+  function handlePointerUp(event: React.PointerEvent<HTMLDivElement>) {
+    if (!isPaged) return;
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    // Só considera arraste horizontal de verdade; toque curto vira clique.
+    if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(dy)) return;
+    suppressClickRef.current = true;
+    turnPage(dx < 0 ? 1 : -1);
   }
 
   return (
@@ -321,31 +353,31 @@ function Reader() {
             <>
               <div
                 ref={pagerRef}
-                dir="rtl"
-                onScroll={handlePagerScroll}
                 onClick={handlePagerClick}
-                className="no-scrollbar flex h-[calc(100dvh-8rem)] touch-pan-x snap-x snap-mandatory overscroll-x-contain overflow-x-auto"
+                onPointerDown={handlePointerDown}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={() => {
+                  swipeRef.current = null;
+                }}
+                className="relative flex h-[calc(100dvh-8rem)] touch-pan-y select-none items-center justify-center overflow-hidden"
               >
-                {pages.map((src, pageIdx) => (
-                  <div
-                    key={`${chapterId}-${pageIdx}`}
-                    className="flex h-full w-full shrink-0 snap-center items-center justify-center"
-                  >
-                    <img
-                      src={src}
-                      alt={`Página ${pageIdx + 1}`}
-                      loading={pageIdx < 2 ? "eager" : "lazy"}
-                      decoding="async"
-                      fetchPriority={pageIdx <= 1 ? "high" : "auto"}
-                      draggable={false}
-                      className="max-h-full max-w-full select-none object-contain"
-                    />
-                  </div>
-                ))}
+                <img
+                  key={`${chapterId}-${activePage}`}
+                  ref={pageImageRef}
+                  src={pages[activePage]}
+                  alt={`Página ${activePage + 1}`}
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority="high"
+                  draggable={false}
+                  className="max-h-full max-w-full select-none object-contain"
+                />
               </div>
               <p className="mt-2 text-center text-xs text-muted-foreground">
-                Página {Math.min(pageIndex + 1, pages.length)} de {pages.length}
-                <span className="hidden sm:inline"> · clique nas laterais ou use ← →</span>
+                Página {activePage + 1} de {pages.length}
+                <span className="hidden sm:inline">
+                  {" · "}clique nas laterais, arraste ou use ← →
+                </span>
               </p>
             </>
           ) : (
@@ -456,7 +488,7 @@ function Reader() {
           </button>
           <span className="text-xs text-muted-foreground">
             {isPaged && pages.length > 0
-              ? `${Math.min(pageIndex + 1, pages.length)} / ${pages.length}`
+              ? `${activePage + 1} / ${pages.length}`
               : data?.chapter
                 ? `Cap. ${data.chapter}`
                 : ""}

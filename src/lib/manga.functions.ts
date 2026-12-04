@@ -295,6 +295,83 @@ export const searchManga = createServerFn({ method: "GET" })
     };
   });
 
+/**
+ * Capas de destaque para os cards de categoria do navegador de mangás.
+ * Uma única chamada resolve as 10 categorias (em paralelo, com cache de 24h),
+ * evitando que o navegador dispare dez buscas separadas ao abrir a página.
+ */
+const CATEGORY_MANGA_GENRES: Record<string, string> = {
+  aventura: "Adventure",
+  acao: "Action",
+  comedia: "Comedy",
+  drama: "Drama",
+  escolar: "School Life",
+  fantasia: "Fantasy",
+  romance: "Romance",
+  "slice-of-life": "Slice of Life",
+  sobrenatural: "Supernatural",
+};
+
+function categoryCoverUrl(mangaId: string, fileName: string): string {
+  const raw = `https://uploads.mangadex.org/covers/${mangaId}/${fileName}.256.jpg`;
+  return `/api/public/img?url=${encodeURIComponent(raw)}`;
+}
+
+export const getCategoryCovers = createServerFn({ method: "GET" })
+  .inputValidator((input: { ids?: string[] } | undefined) => ({
+    ids: Array.isArray(input?.ids) ? input.ids.filter((id) => typeof id === "string") : [],
+  }))
+  .handler(async (): Promise<Record<string, string | null>> => {
+    const genres = Object.entries(CATEGORY_MANGA_GENRES);
+    const covers = await Promise.all(
+      genres.map(async ([id, genre]) => {
+        try {
+          const tagIds = await resolveMangaTagIds([genre]);
+          const tags = tagIds.length
+            ? `${tagIds.map((tag) => `&includedTags[]=${tag}`).join("")}&includedTagsMode=AND`
+            : "";
+          const path =
+            `/manga?limit=1&order[followedCount]=desc` +
+            `&contentRating[]=safe&contentRating[]=suggestive${tags}${COVER_INCLUDES}` +
+            `&hasAvailableChapters=true&availableTranslatedLanguage[]=pt-br&availableTranslatedLanguage[]=pt`;
+
+          const json = await cached(`category-cover:v1:${id}`, 24 * 60 * 60 * 1000, () =>
+            mdFetch(path, { timeoutMs: 8000, retries: 1 }),
+          );
+          const item = (json.data as any[])[0];
+          const cover = (item?.relationships ?? []).find((r: Rel) => r.type === "cover_art");
+          const fileName = cover?.attributes?.["fileName"] as string | undefined;
+          return [id, item && fileName ? categoryCoverUrl(item.id, fileName) : null] as const;
+        } catch {
+          return [id, null] as const;
+        }
+      }),
+    );
+
+    // "Dublado" é uma categoria de anime; usa a capa de um anime popular.
+    let dublado: string | null = null;
+    try {
+      dublado = await cached<string | null>("category-cover:dublado", 24 * 60 * 60 * 1000, async () => {
+        const res = await fetch("https://graphql.anilist.co", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            query:
+              "query { Page(page: 1, perPage: 1) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { coverImage { extraLarge } } } }",
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) return null;
+        const json = (await res.json()) as any;
+        return (json?.data?.Page?.media?.[0]?.coverImage?.extraLarge as string) ?? null;
+      });
+    } catch {
+      dublado = null;
+    }
+
+    return { ...Object.fromEntries(covers), dublado };
+  });
+
 export const getManga = createServerFn({ method: "GET" })
   .inputValidator((input: { id: string }) => {
     const id = normalizeUuid(input.id);

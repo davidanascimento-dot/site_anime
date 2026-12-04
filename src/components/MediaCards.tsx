@@ -40,6 +40,7 @@ export function PosterCard({
             src={cover}
             alt={`Capa de ${title}`}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
         ) : (
@@ -156,6 +157,7 @@ export function UpdateCard({ update }: { update: LatestUpdate }) {
             src={update.cover}
             alt={`Capa de ${update.mangaTitle}`}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
         ) : (
