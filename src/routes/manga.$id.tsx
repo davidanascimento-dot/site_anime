@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import { useFavorites, useProgress } from "@/lib/local-store";
-import { isPortuguese, languageBadge, timeAgo, cleanDescription } from "@/lib/format";
+import { isPortuguese, languageBadge, timeAgo, cleanDescription, estimateNextChapterDate } from "@/lib/format";
 
 export const Route = createFileRoute("/manga/$id")({
   head: () => ({
@@ -234,6 +234,33 @@ function MangaPage() {
                     value={lastChapter ? String(lastChapter) : ""}
                   />
                 </dl>
+
+                {/* Notificação de próximo capítulo */}
+                {items.length > 0 ? (
+                  <div className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-4">
+                    <div className="flex items-start gap-3">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-sm">
+                        ?
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-semibold text-primary">Próximo capítulo</h3>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          {(() => {
+                            const est = estimateNextChapterDate(items);
+                            const last = items[0];
+                            if (!est) {
+                              return `Último lançamento: Cap. ${last?.chapter ?? "?"} — ${timeAgo(last?.publishedAt ?? "")}`.replace(" há", "");
+                            }
+                            if (est.daysAhead <= 0) {
+                              return `Cap. ${Number((last?.chapter ?? "0").replace(/\D/g, "")) + 1} pode sair a qualquer momento. Último: Cap. ${last?.chapter ?? "?"} (${timeAgo(last?.publishedAt ?? "")})`;
+                            }
+                            return `Previsão: Cap. ${Number((last?.chapter ?? "0").replace(/\D/g, "")) + 1} por volta de ${est.estimatedDate} (${est.daysAhead} dias). Último: Cap. ${last?.chapter ?? "?"} (${timeAgo(last?.publishedAt ?? "")})`;
+                          })()}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
 
                 <a
                   href={`https://mangadex.org/title/${id}`}
