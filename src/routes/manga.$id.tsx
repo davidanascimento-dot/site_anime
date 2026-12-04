@@ -81,7 +81,6 @@ function MangaPage() {
   }, [items, filter, descending]);
 
   const shown = filtered.slice(0, visible);
-  const lastChapter = [...items].reverse().find((chapter) => chapter.chapter)?.chapter;
   const firstChapter = items.find((chapter) => chapter.pages > 0) ?? items[0] ?? null;
 
   const saved = progress.find((entry) => entry.kind === "manga" && entry.id === id);
@@ -229,35 +228,7 @@ function MangaPage() {
                   <Info label="Ano" value={manga.year ? String(manga.year) : ""} />
                   <Info label="Status" value={manga.status ?? ""} />
                   <Info label="Público" value={manga.demographic ?? ""} />
-                  <Info
-                    label="Último capítulo"
-                    value={lastChapter ? String(lastChapter) : ""}
-                  />
                 </dl>
-
-                {/* Notificação de próximo capítulo */}
-                {items.length > 0 ? (
-                  <div className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-4">
-                    <div className="flex items-start gap-3">
-                      <div className="h-8 w-8 shrink-0 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-sm">
-                        ?
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="text-sm font-semibold text-primary">Próximo capítulo</h3>
-                        <p className="mt-0.5 text-sm text-muted-foreground">
-                          {(() => {
-                            const numbered = items
-                              .map((c) => ({ ...c, num: Number((c.chapter ?? "0").replace(/\D/g, "")) || 0 }))
-                              .sort((a, b) => b.num - a.num);
-                            const last = numbered[0];
-                            if (!last) return "";
-                            return `Último capítulo: Cap. ${last.num} — ${timeAgo(last.publishedAt ?? "")}`.replace(" há", "");
-                          })()}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
 
                 <a
                   href={`https://mangadex.org/title/${id}`}
