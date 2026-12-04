@@ -80,7 +80,7 @@ function ProximosCapitulos() {
         }}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 pt-5">
         <div className="mb-6">
           <div className="flex items-center justify-between mb-3">
             <h1 className="text-3xl font-black tracking-tight">Próximos capítulos</h1>
@@ -117,7 +117,7 @@ function ProximosCapitulos() {
               to="/read/$chapterId"
               params={{ chapterId: chapter.chapterId }}
               search={{ m: chapter.mangaId, cover: chapter.cover ?? undefined, title: chapter.mangaTitle }}
-              className="group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition-all hover:ring-primary/50 hover:scale-[1.03]"
+              className="group relative block overflow-hidden rounded-xl bg-white/5 transition-all hover:scale-[1.03]"
             >
               <div className="relative aspect-[2/3] overflow-hidden rounded-xl p-0">
                 {chapter.cover ? (
