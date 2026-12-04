@@ -19,12 +19,12 @@ export const Route = createFileRoute("/config")({
       {
         name: "description",
         content:
-          "Seu perfil, ajustes de leitura de mangá e de reprodução de animes, tudo salvo neste aparelho.",
+          "Seu perfil e ajustes de leitura de mangá, tudo salvo neste aparelho.",
       },
       { property: "og:title", content: "Mais — Tomato" },
       {
         property: "og:description",
-        content: "Perfil e preferências de leitura de mangá e reprodução de animes.",
+        content: "Perfil e preferências de leitura de mangá.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -193,25 +193,7 @@ function ConfigPage() {
         </section>
 
         <section className="mt-8 space-y-4">
-          <h2 className="text-lg font-bold">Animes</h2>
-
-          <Row label="Ir para o próximo episódio automaticamente">
-            <Toggle
-              checked={settings.autoNextEpisode}
-              onChange={(v) => update({ autoNextEpisode: v })}
-            />
-          </Row>
-
-          <Row label="Segundos pulados ao tocar em “Pular abertura”">
-            <input
-              type="number"
-              min={10}
-              max={180}
-              value={settings.skipIntroSeconds}
-              onChange={(e) => update({ skipIntroSeconds: Number(e.target.value) })}
-              className="w-24 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
-            />
-          </Row>
+          <h2 className="text-lg font-bold">Leitura de mangá</h2>
         </section>
 
         <p className="mt-10 text-center text-xs text-muted-foreground">

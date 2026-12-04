@@ -54,7 +54,7 @@ export function AppHeader({ search, back, title }: AppHeaderProps) {
             <input
               value={search.value}
               onChange={(event) => search.onChange(event.target.value)}
-              placeholder={search.placeholder ?? "Buscar animes e mangás..."}
+              placeholder={search.placeholder ?? "O que está procurando?"}
               aria-label="Buscar"
               className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-11 pr-4 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 focus:ring-2 focus:ring-primary/30"
             />

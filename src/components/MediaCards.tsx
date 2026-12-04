@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { Info, Play } from "lucide-react";
-import type { AnimeSummary } from "@/lib/anime.functions";
 import type { LatestUpdate } from "@/lib/manga.functions";
 import type { FavoriteKind, ProgressEntry } from "@/lib/local-store";
 import { clamp01, cleanDescription, timeAgo } from "@/lib/format";
@@ -26,7 +25,7 @@ export function PosterCard({
   rank,
   fluid,
 }: PosterCardProps) {
-  const to = kind === "anime" ? "/anime/$id" : "/manga/$id";
+  const to = "/manga/$id";
 
   return (
     <Link
@@ -81,7 +80,7 @@ export function Row({
   className,
 }: {
   title: string;
-  action?: { to: "/mangas" | "/animes" | "/favoritos"; label: string };
+  action?: { to: "/mangas" | "/favoritos"; label: string };
   children: React.ReactNode;
   className?: string;
 }) {
