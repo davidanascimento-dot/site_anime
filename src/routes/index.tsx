@@ -1,8 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { searchManga } from "@/lib/manga.functions";
+import { searchManga, getLatestChapters } from "@/lib/manga.functions";
 import { useProgress } from "@/lib/local-store";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
@@ -74,6 +74,13 @@ function Home() {
     queryFn: () =>
       fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
     staleTime: 600_000,
+  });
+
+  const latestChapters = useServerFn(getLatestChapters);
+  const latestChaptersQuery = useQuery({
+    queryKey: ["home", "latest-chapters"],
+    queryFn: () => latestChapters({ data: { limit: 12 } }),
+    staleTime: 5 * 60 * 1000,
   });
 
   const reading = progress.filter((entry) => entry.kind === "manga");
@@ -207,6 +214,56 @@ function Home() {
                 subtitle={[manga.authors[0] || "", manga.year || ""].filter(Boolean).join(" · ")}
               />
             ))}
+          </Row>
+
+          <Row title="Próximos capítulos" action={{ to: "/mangas", label: "Ver tudo" }}>
+            {latestChaptersQuery.isLoading ? (
+              <div className="flex gap-3 overflow-x-auto px-4 pb-1">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <PosterSkeleton key={i} count={1} />
+                ))}
+              </div>
+            ) : null}
+            <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+              {(latestChaptersQuery.data?.items ?? []).map((chapter) => (
+                <Link
+                  key={chapter.chapterId}
+                  to="/read/$chapterId"
+                  params={{ chapterId: chapter.chapterId }}
+                  search={{ m: chapter.mangaId, cover: chapter.cover ?? undefined, title: chapter.mangaTitle }}
+                  className="shrink-0 w-32 sm:w-36"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-card ring-1 ring-white/5">
+                    {chapter.cover ? (
+                      <img
+                        src={chapter.cover}
+                        alt={`Capa de ${chapter.mangaTitle}`}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                    ) : null}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/0 to-black/0" />
+                    {chapter.chapter ? (
+                      <span className="absolute bottom-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">
+                        Cap. {chapter.chapter}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 line-clamp-1 text-[12px] font-semibold text-foreground/95 truncate">
+                    {chapter.mangaTitle}
+                  </p>
+                  {chapter.group ? (
+                    <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground truncate">
+                      {chapter.group}
+                    </p>
+                  ) : null}
+                </Link>
+              ))}
+            </div>
+            {latestChaptersQuery.isError ? (
+              <EmptyRow message="Não foi possível carregar os capítulos agora." />
+            ) : null}
           </Row>
         </main>
       </div>
