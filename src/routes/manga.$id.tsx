@@ -246,15 +246,21 @@ function MangaPage() {
                         <h3 className="text-sm font-semibold text-primary">Próximo capítulo</h3>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           {(() => {
-                            const est = estimateNextChapterDate(items);
-                            const last = items[0];
+                            // Encontra o capítulo com o número mais alto
+                            const numbered = items
+                              .map((c) => ({ ...c, num: Number((c.chapter ?? "0").replace(/\D/g, "")) || 0 }))
+                              .sort((a, b) => b.num - a.num);
+                            const lastChapter = numbered[0];
+                            if (!lastChapter) return "";
+                            const est = estimateNextChapterDate(numbered);
+
                             if (!est) {
-                              return `Último lançamento: Cap. ${last?.chapter ?? "?"} — ${timeAgo(last?.publishedAt ?? "")}`.replace(" há", "");
+                              return `Último lançamento: Cap. ${lastChapter.num} — ${timeAgo(lastChapter.publishedAt ?? "")}`.replace(" há", "");
                             }
                             if (est.daysAhead <= 0) {
-                              return `Cap. ${Number((last?.chapter ?? "0").replace(/\D/g, "")) + 1} pode sair a qualquer momento. Último: Cap. ${last?.chapter ?? "?"} (${timeAgo(last?.publishedAt ?? "")})`;
+                              return `Cap. ${lastChapter.num + 1} pode sair a qualquer momento. Último: Cap. ${lastChapter.num} (${timeAgo(lastChapter.publishedAt ?? "")})`;
                             }
-                            return `Previsão: Cap. ${Number((last?.chapter ?? "0").replace(/\D/g, "")) + 1} por volta de ${est.estimatedDate} (${est.daysAhead} dias). Último: Cap. ${last?.chapter ?? "?"} (${timeAgo(last?.publishedAt ?? "")})`;
+                            return `Previsão: Cap. ${lastChapter.num + 1} por volta de ${est.estimatedDate} (${est.daysAhead} dias). Último: Cap. ${lastChapter.num} (${timeAgo(lastChapter.publishedAt ?? "")})`;
                           })()}
                         </p>
                       </div>
