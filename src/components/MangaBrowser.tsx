@@ -224,7 +224,7 @@ export function MangaBrowser({ term }: { term: string }) {
       {mode === null ? (
         <div className="mt-7">
           <h2 className="text-3xl font-black tracking-tight">Categorias</h2>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             {CATEGORIES.map((item) => {
               const cover = coversQuery.data?.[item.id];
               return (
@@ -232,26 +232,24 @@ export function MangaBrowser({ term }: { term: string }) {
                   key={item.id}
                   type="button"
                   onClick={() => setCategory(item)}
-                  className={`group relative flex aspect-[2/1] items-end overflow-hidden rounded-2xl bg-gradient-to-br ${item.gradient} p-4 text-left ring-1 ring-white/10 transition hover:scale-[1.02]`}
+                  className={`group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition hover:scale-[1.02]`}
                 >
-                  {cover ? (
-                    <img
-                      src={cover}
-                      alt=""
-                      loading="eager"
-                      decoding="async"
-                      fetchPriority="low"
-                      className="absolute inset-0 h-full w-full object-cover object-top opacity-80 transition duration-500 group-hover:scale-105 group-hover:opacity-100"
-                    />
-                  ) : (
-                    <span className="pointer-events-none absolute -right-3 -top-4 select-none text-[92px] font-black leading-none text-white/10">
-                      {item.initial}
+                  <div className="relative aspect-[2/1] overflow-hidden rounded-xl bg-gradient-to-br ${item.gradient}">
+                    {cover ? (
+                      <img
+                        src={cover}
+                        alt=""
+                        loading="eager"
+                        decoding="async"
+                        fetchPriority="low"
+                        className="absolute inset-0 h-full w-full object-cover object-top opacity-90 transition duration-300 group-hover:scale-105"
+                      />
+                    ) : null}
+                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                    <span className="absolute left-4 bottom-4 z-10 text-lg font-bold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
+                      {item.label}
                     </span>
-                  )}
-                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/5" />
-                  <span className="relative z-10 text-lg font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
-                    {item.label}
-                  </span>
+                  </div>
                 </button>
               );
             })}
