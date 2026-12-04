@@ -14,6 +14,7 @@ import { Route as AnimesRouteImport } from './routes/animes'
 import { Route as ConfigRouteImport } from './routes/config'
 import { Route as FavoritosRouteImport } from './routes/favoritos'
 import { Route as MangasRouteImport } from './routes/mangas'
+import { Route as AnimeEpisodeEpisodeIdRouteImport } from './routes/anime-episode.$episodeId'
 import { Route as AnimeIdRouteImport } from './routes/anime.$id'
 import { Route as MangaIdRouteImport } from './routes/manga.$id'
 import { Route as ReadChapterIdRouteImport } from './routes/read.$chapterId'
@@ -43,6 +44,11 @@ const FavoritosRoute = FavoritosRouteImport.update({
 const MangasRoute = MangasRouteImport.update({
   id: '/mangas',
   path: '/mangas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnimeEpisodeEpisodeIdRoute = AnimeEpisodeEpisodeIdRouteImport.update({
+  id: '/anime-episode/$episodeId',
+  path: '/anime-episode/$episodeId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnimeIdRoute = AnimeIdRouteImport.update({
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/anime-episode/$episodeId': typeof AnimeEpisodeEpisodeIdRoute
   '/anime/$id': typeof AnimeIdRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
@@ -89,6 +96,7 @@ export interface FileRoutesByTo {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/anime-episode/$episodeId': typeof AnimeEpisodeEpisodeIdRoute
   '/anime/$id': typeof AnimeIdRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
@@ -102,6 +110,7 @@ export interface FileRoutesById {
   '/config': typeof ConfigRoute
   '/favoritos': typeof FavoritosRoute
   '/mangas': typeof MangasRoute
+  '/anime-episode/$episodeId': typeof AnimeEpisodeEpisodeIdRoute
   '/anime/$id': typeof AnimeIdRoute
   '/manga/$id': typeof MangaIdRoute
   '/read/$chapterId': typeof ReadChapterIdRoute
@@ -116,6 +125,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/anime-episode/$episodeId'
     | '/anime/$id'
     | '/manga/$id'
     | '/read/$chapterId'
@@ -128,6 +138,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/anime-episode/$episodeId'
     | '/anime/$id'
     | '/manga/$id'
     | '/read/$chapterId'
@@ -140,6 +151,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/favoritos'
     | '/mangas'
+    | '/anime-episode/$episodeId'
     | '/anime/$id'
     | '/manga/$id'
     | '/read/$chapterId'
@@ -153,6 +165,7 @@ export interface RootRouteChildren {
   ConfigRoute: typeof ConfigRoute
   FavoritosRoute: typeof FavoritosRoute
   MangasRoute: typeof MangasRoute
+  AnimeEpisodeEpisodeIdRoute: typeof AnimeEpisodeEpisodeIdRoute
   AnimeIdRoute: typeof AnimeIdRoute
   MangaIdRoute: typeof MangaIdRoute
   ReadChapterIdRoute: typeof ReadChapterIdRoute
@@ -195,6 +208,13 @@ declare module '@tanstack/react-router' {
       path: '/mangas'
       fullPath: '/mangas'
       preLoaderRoute: typeof MangasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/anime-episode/$episodeId': {
+      id: '/anime-episode/$episodeId'
+      path: '/anime-episode/$episodeId'
+      fullPath: '/anime-episode/$episodeId'
+      preLoaderRoute: typeof AnimeEpisodeEpisodeIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/anime/$id': {
@@ -241,6 +261,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfigRoute: ConfigRoute,
   FavoritosRoute: FavoritosRoute,
   MangasRoute: MangasRoute,
+  AnimeEpisodeEpisodeIdRoute: AnimeEpisodeEpisodeIdRoute,
   AnimeIdRoute: AnimeIdRoute,
   MangaIdRoute: MangaIdRoute,
   ReadChapterIdRoute: ReadChapterIdRoute,

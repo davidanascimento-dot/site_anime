@@ -218,15 +218,49 @@ function dedupeSearchItems(items: MangaSummary[]): MangaSummary[] {
   return [...byWork.values()];
 }
 
+/**
+ * Resolve nomes de gênero (em qualquer idioma) para os IDs de tag da MangaDex.
+ * O navegador de categorias usa isso para filtrar sem manter UUIDs fixos no app.
+ */
+async function resolveMangaTagIds(names: string[]): Promise<string[]> {
+  const wanted = new Set(
+    names.map((name) => name.trim().toLowerCase()).filter((name) => name.length > 0),
+  );
+  if (!wanted.size) return [];
+
+  try {
+    const json = await cached("manga-tags:all", 24 * 60 * 60 * 1000, () => mdFetch("/manga/tag"));
+    const ids: string[] = [];
+    for (const tag of (json?.data ?? []) as any[]) {
+      const localized = (tag?.attributes?.name ?? {}) as Record<string, string>;
+      const values = Object.values(localized).map((value) => String(value).toLowerCase());
+      if (values.some((value) => wanted.has(value))) ids.push(String(tag.id));
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
 export const searchManga = createServerFn({ method: "GET" })
   .inputValidator(
-    (input: { query: string; offset?: number; limit?: number; ratings?: string[] }) => ({
+    (input: {
+      query: string;
+      offset?: number;
+      limit?: number;
+      ratings?: string[];
+      genres?: string[];
+    }) => ({
       query: (input.query ?? "").slice(0, 120),
       offset: Math.max(0, Math.min(input.offset ?? 0, 9900)),
       limit: Math.min(Math.max(input.limit ?? 24, 1), 48),
       ratings: (input.ratings ?? [...ALL_RATINGS]).filter((rating) =>
         (ALL_RATINGS as readonly string[]).includes(rating),
       ),
+      genres: (Array.isArray(input.genres) ? input.genres : [])
+        .filter((genre): genre is string => typeof genre === "string")
+        .map((genre) => genre.slice(0, 60))
+        .slice(0, 5),
     }),
   )
   .handler(async ({ data }) => {
@@ -235,10 +269,14 @@ export const searchManga = createServerFn({ method: "GET" })
     const ratings = (data.ratings.length ? data.ratings : ["safe"])
       .map((rating) => `&contentRating[]=${rating}`)
       .join("");
+    const tagIds = await resolveMangaTagIds(data.genres);
+    const tags = tagIds.length
+      ? `${tagIds.map((id) => `&includedTags[]=${id}`).join("")}&includedTagsMode=AND`
+      : "";
 
     const path =
       `/manga?limit=${data.limit}&offset=${data.offset}` +
-      `${q ? `&title=${encodeURIComponent(q)}` : ""}${order}${ratings}${COVER_INCLUDES}` +
+      `${q ? `&title=${encodeURIComponent(q)}` : ""}${order}${ratings}${tags}${COVER_INCLUDES}` +
       `&hasAvailableChapters=true&availableTranslatedLanguage[]=pt-br&availableTranslatedLanguage[]=pt`;
 
     const json = await cached(`search:${path}`, 2 * 60 * 1000, () => mdFetch(path));

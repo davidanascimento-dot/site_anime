@@ -49,23 +49,17 @@ function MangasPage() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <AppHeader
+        back={{ to: "/" }}
         search={{
           value: term,
           onChange: change,
           onSubmit: change,
-          placeholder: "Buscar qualquer mangá...",
+          placeholder: "O que está procurando?",
         }}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-5">
-        <h1 className="text-3xl font-black tracking-tight">Mangás</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Escolha uma categoria e encontre sua próxima leitura.
-        </p>
-
-        <div className="mt-6">
-          <MangaBrowser term={term} />
-        </div>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-4">
+        <MangaBrowser term={term} />
       </main>
 
       <BottomNav />

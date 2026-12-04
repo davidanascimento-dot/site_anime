@@ -1,20 +1,110 @@
 import { useServerFn } from "@tanstack/react-start";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { searchManga, type MangaSummary } from "@/lib/manga.functions";
+import { ChevronLeft } from "lucide-react";
+import { searchManga } from "@/lib/manga.functions";
+import { searchAnime } from "@/lib/anime.functions";
 import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 
-type MangaCategory = { id: string; label: string; ratings: string[] };
+type BrowseTab = "tudo" | "animes" | "mangas";
 
-export const MANGA_CATEGORIES: MangaCategory[] = [
-  { id: "livre", label: "Livre", ratings: ["safe"] },
-  { id: "leve", label: "Livre e leve", ratings: ["safe", "suggestive"] },
-  { id: "adulto", label: "Adulto (16+)", ratings: ["erotica"] },
-  { id: "todos", label: "Todos", ratings: ["safe", "suggestive", "erotica"] },
+type Category = {
+  id: string;
+  label: string;
+  mangaGenre: string;
+  animeGenre: string;
+  gradient: string;
+  initial: string;
+};
+
+const TABS: Array<{ id: BrowseTab; label: string }> = [
+  { id: "tudo", label: "Tudo" },
+  { id: "animes", label: "Animes" },
+  { id: "mangas", label: "Mangás" },
 ];
 
-/** Categoria padrão da home e do catálogo: nada de +18 logo de cara. */
-export const DEFAULT_MANGA_CATEGORY = MANGA_CATEGORIES[1]!;
+const CATEGORIES: Category[] = [
+  {
+    id: "aventura",
+    label: "Aventura",
+    mangaGenre: "Adventure",
+    animeGenre: "Adventure",
+    gradient: "from-[#9ac7f2] via-[#5f93d3] to-[#315d92]",
+    initial: "A",
+  },
+  {
+    id: "acao",
+    label: "Ação",
+    mangaGenre: "Action",
+    animeGenre: "Action",
+    gradient: "from-[#2b8492] via-[#155560] to-[#0b343d]",
+    initial: "A",
+  },
+  {
+    id: "comedia",
+    label: "Comédia",
+    mangaGenre: "Comedy",
+    animeGenre: "Comedy",
+    gradient: "from-[#ee6b32] via-[#cd451d] to-[#8f2a10]",
+    initial: "C",
+  },
+  {
+    id: "dublado",
+    label: "Dublado",
+    mangaGenre: "",
+    animeGenre: "",
+    gradient: "from-[#45b67c] via-[#288a58] to-[#145c39]",
+    initial: "D",
+  },
+  {
+    id: "drama",
+    label: "Drama",
+    mangaGenre: "Drama",
+    animeGenre: "Drama",
+    gradient: "from-[#45536b] via-[#2c384b] to-[#19212e]",
+    initial: "D",
+  },
+  {
+    id: "escolar",
+    label: "Escolar",
+    mangaGenre: "School Life",
+    animeGenre: "Slice of Life",
+    gradient: "from-[#9a8f7c] via-[#6f6555] to-[#4a4238]",
+    initial: "E",
+  },
+  {
+    id: "fantasia",
+    label: "Fantasia",
+    mangaGenre: "Fantasy",
+    animeGenre: "Fantasy",
+    gradient: "from-[#ff9630] via-[#e0660b] to-[#a43d05]",
+    initial: "F",
+  },
+  {
+    id: "romance",
+    label: "Romance",
+    mangaGenre: "Romance",
+    animeGenre: "Romance",
+    gradient: "from-[#c3b4d2] via-[#927fa6] to-[#5d4d6d]",
+    initial: "R",
+  },
+  {
+    id: "slice-of-life",
+    label: "Slice Of Life",
+    mangaGenre: "Slice of Life",
+    animeGenre: "Slice of Life",
+    gradient: "from-[#f6aec5] via-[#e478a2] to-[#b54d78]",
+    initial: "S",
+  },
+  {
+    id: "sobrenatural",
+    label: "Sobrenatural",
+    mangaGenre: "Supernatural",
+    animeGenre: "Supernatural",
+    gradient: "from-[#b1a3dc] via-[#7f6cb7] to-[#4f3f80]",
+    initial: "S",
+  },
+];
 
 export function useDebounced(value: string, delay = 400) {
   const [v, setV] = useState(value);
@@ -25,99 +115,209 @@ export function useDebounced(value: string, delay = 400) {
   return v;
 }
 
+const LIMIT = 24;
+
 export function MangaBrowser({ term }: { term: string }) {
+  const [tab, setTab] = useState<BrowseTab>("tudo");
+  const [category, setCategory] = useState<Category | null>(null);
   const [page, setPage] = useState(0);
-  const [cat, setCat] = useState(DEFAULT_MANGA_CATEGORY);
+
   const query = useDebounced(term);
-  const search = useServerFn(searchManga);
+  const searching = query.trim().length > 0;
 
-  useEffect(() => setPage(0), [query, cat]);
+  const mode: "manga" | "anime" | null = searching
+    ? tab === "animes"
+      ? "anime"
+      : "manga"
+    : category
+      ? tab === "animes"
+        ? "anime"
+        : "manga"
+      : null;
 
-  const limit = 24;
-  const { data, isFetching } = useQuery({
-    queryKey: ["search", query, page, cat.id],
-    queryFn: () => search({ data: { query, offset: page * limit, limit, ratings: cat.ratings } }),
+  const fetchManga = useServerFn(searchManga);
+  const fetchAnime = useServerFn(searchAnime);
+
+  useEffect(() => {
+    setCategory(null);
+    setPage(0);
+  }, [tab]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [query, category]);
+
+  const mangaQuery = useQuery({
+    queryKey: ["browse-manga", query, category?.id ?? "", page],
+    queryFn: () =>
+      fetchManga({
+        data: {
+          query,
+          offset: page * LIMIT,
+          limit: LIMIT,
+          genres: category?.mangaGenre ? [category.mangaGenre] : [],
+        },
+      }),
+    enabled: mode === "manga",
     placeholderData: keepPreviousData,
   });
 
-  const items = data?.items ?? [];
-  const total = data?.total ?? 0;
+  const animeQuery = useQuery({
+    queryKey: ["browse-anime", query, category?.id ?? "", page],
+    queryFn: () =>
+      fetchAnime({
+        data: {
+          query,
+          page: page + 1,
+          rating: "",
+          genre: category?.animeGenre || "",
+        },
+      }),
+    enabled: mode === "anime",
+    placeholderData: keepPreviousData,
+  });
+
+  const mangaTotal = mangaQuery.data?.total ?? 0;
+  const animeItems = animeQuery.data?.items ?? [];
+  const mangaItems = mangaQuery.data?.items ?? [];
+  const isFetching = mangaQuery.isFetching || animeQuery.isFetching;
+
+  const canPrevious = page > 0;
+  const canNext =
+    mode === "manga"
+      ? (page + 1) * LIMIT < mangaTotal
+      : mode === "anime"
+        ? Boolean(animeQuery.data?.hasNext)
+        : false;
 
   return (
     <section>
-      <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4">
-        {MANGA_CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setCat(c)}
-            className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${
-              cat.id === c.id
-                ? "bg-primary text-primary-foreground"
-                : "bg-white/5 text-foreground/70 hover:bg-white/10"
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+        {TABS.map((item) => {
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`shrink-0 rounded-full px-5 py-2 text-sm font-semibold transition ${
+                active
+                  ? "bg-white text-black"
+                  : "border border-white/15 text-foreground/70 hover:bg-white/10"
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
-      <p className="mb-4 text-sm text-muted-foreground">
-        {total.toLocaleString("pt-BR")} obras
-        {isFetching ? " · carregando..." : ""}
-      </p>
+      {mode === null ? (
+        <div className="mt-7">
+          <h2 className="text-3xl font-black tracking-tight">Categorias</h2>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {CATEGORIES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCategory(item)}
+                className={`group relative aspect-[2/1] overflow-hidden rounded-2xl bg-gradient-to-br ${item.gradient} p-4 text-left ring-1 ring-white/10 transition hover:scale-[1.02]`}
+              >
+                <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_22%,rgba(255,255,255,0.35),transparent_58%)]" />
+                <span className="pointer-events-none absolute -right-3 -top-4 select-none text-[92px] font-black leading-none text-white/10">
+                  {item.initial}
+                </span>
+                <span className="relative z-10 text-lg font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
+                  {item.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-6">
+          <div className="flex items-center gap-2">
+            {category && !searching ? (
+              <button
+                type="button"
+                onClick={() => setCategory(null)}
+                className="-ml-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-semibold text-foreground/70 transition hover:bg-white/5 hover:text-foreground"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Categorias
+              </button>
+            ) : null}
+            <h2 className="text-2xl font-black tracking-tight">
+              {searching ? `Resultados para "${query.trim()}"` : category?.label}
+            </h2>
+          </div>
 
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-        {items.map((m) => (
-          <PosterCard
-            key={m.id}
-            fluid
-            kind="manga"
-            id={m.id}
-            title={m.title}
-            cover={m.cover}
-            subtitle={[m.authors[0], m.year].filter(Boolean).join(" · ")}
-          />
-        ))}
-        {!items.length && isFetching ? <PosterSkeleton count={9} /> : null}
-        {!items.length && !isFetching && (
-          <p className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
-            Nenhum resultado. Tente outro nome ou outra categoria.
+          <p className="mt-1 text-sm text-muted-foreground">
+            {mode === "manga"
+              ? `${mangaTotal.toLocaleString("pt-BR")} obras`
+              : `${animeItems.length} títulos`}
+            {isFetching ? " · carregando..." : ""}
           </p>
-        )}
-      </div>
 
-      {total > limit && (
-        <div className="mt-8 flex items-center justify-center gap-3">
-          <button
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
-          >
-            Anterior
-          </button>
-          <span className="text-sm text-muted-foreground">Página {page + 1}</span>
-          <button
-            disabled={(page + 1) * limit >= total}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
-          >
-            Próxima
-          </button>
+          <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            {mode === "manga"
+              ? mangaItems.map((manga) => (
+                  <PosterCard
+                    key={manga.id}
+                    fluid
+                    kind="manga"
+                    id={manga.id}
+                    title={manga.title}
+                    cover={manga.cover}
+                    subtitle={[manga.authors[0], manga.year].filter(Boolean).join(" · ")}
+                  />
+                ))
+              : animeItems.map((anime) => (
+                  <PosterCard
+                    key={String(anime.id)}
+                    fluid
+                    kind="anime"
+                    id={String(anime.id)}
+                    title={anime.title}
+                    cover={anime.cover}
+                    subtitle={[anime.year, anime.episodes ? `${anime.episodes} eps` : anime.format]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  />
+                ))}
+
+            {!mangaItems.length && !animeItems.length && isFetching ? (
+              <PosterSkeleton count={9} />
+            ) : null}
+
+            {!mangaItems.length && !animeItems.length && !isFetching ? (
+              <p className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
+                Nenhum resultado. Tente outro nome ou outra categoria.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="mt-8 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              disabled={!canPrevious}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
+            >
+              Anterior
+            </button>
+            <span className="text-sm text-muted-foreground">Página {page + 1}</span>
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={() => setPage((p) => p + 1)}
+              className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-40"
+            >
+              Próxima
+            </button>
+          </div>
         </div>
       )}
     </section>
-  );
-}
-
-export function MangaCard({ manga }: { manga: MangaSummary }) {
-  return (
-    <PosterCard
-      fluid
-      kind="manga"
-      id={manga.id}
-      title={manga.title}
-      cover={manga.cover}
-      subtitle={[manga.authors[0], manga.year].filter(Boolean).join(" · ")}
-    />
   );
 }
