@@ -58,6 +58,16 @@ function ProximosCapitulos() {
 
   const items = upcomingQuery.data?.items ?? [];
 
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return "";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <AppHeader
@@ -71,13 +81,13 @@ function ProximosCapitulos() {
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-5">
-        <div className="flex items-center justify-between mb-4">
-          <div>
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-3">
             <h1 className="text-3xl font-black tracking-tight">Próximos capítulos</h1>
-            <p className="text-sm text-muted-foreground">
-              {items.length} capítulo{items.length !== 1 ? "s" : ""} encontrado{items.length !== 1 ? "s" : ""}
-            </p>
           </div>
+          <p className="text-sm text-muted-foreground">
+            {items.length} capítulo{items.length !== 1 ? "s" : ""} encontrado{items.length !== 1 ? "s" : ""}
+          </p>
         </div>
 
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 mb-6">
@@ -100,14 +110,14 @@ function ProximosCapitulos() {
           })}
         </div>
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {items.map((chapter) => (
             <Link
               key={chapter.chapterId}
               to="/read/$chapterId"
               params={{ chapterId: chapter.chapterId }}
               search={{ m: chapter.mangaId, cover: chapter.cover ?? undefined, title: chapter.mangaTitle }}
-              className="group relative block overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:scale-[1.02]"
+              className="group relative block overflow-hidden rounded-xl ring-1 ring-white/10 transition-all hover:ring-primary/50 hover:scale-[1.03]"
             >
               <div className="relative aspect-[2/3] overflow-hidden rounded-xl p-0">
                 {chapter.cover ? (
@@ -116,35 +126,40 @@ function ProximosCapitulos() {
                     alt={`Capa de ${chapter.mangaTitle}`}
                     loading="lazy"
                     decoding="async"
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   />
                 ) : (
                   <div className="h-full w-full flex items-center justify-center rounded-xl bg-white/5 px-2 text-center text-[11px] text-muted-foreground">
                     {chapter.mangaTitle.slice(0, 10)}
                   </div>
                 )}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/0 to-black/0" />
-                <span className="absolute bottom-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
+                <span className="absolute bottom-2 left-2 z-20 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
                   Cap. {chapter.chapter ?? "?"}
                 </span>
               </div>
-              <p className="mt-1 line-clamp-1 text-[12px] font-semibold text-foreground/95 truncate">
+              <p className="mt-2 line-clamp-1 text-[12px] font-semibold text-foreground/95 truncate leading-tight">
                 {chapter.mangaTitle}
               </p>
               {chapter.mangaDescription && (
-                <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground truncate">
-                  {chapter.mangaDescription.slice(0, 80)}
+                <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground/80 truncate">
+                  {chapter.mangaDescription.slice(0, 70)}
                 </p>
               )}
-              <p className="mt-0.5 line-clamp-1 text-[11px] text-primary font-medium truncate">
-                {chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleDateString("pt-BR") : ""}
-                {chapter.group ? ` · ${chapter.group}` : ""}
-              </p>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground/70">
+                <span className="flex items-center gap-1">
+                  <span className="text-white/60">{chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—"}</span>
+                  {chapter.group && <span className="ml-1 text-xs text-white/50">{chapter.group}</span>}
+                </span>
+                <span className="text-white/50">Lançamento</span>
+              </div>
             </Link>
           ))}
           {items.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-white/10 px-4 py-12 text-center text-sm text-muted-foreground">
-              Nenhum capítulo encontrado nesta categoria.
+            <div className="col-span-full rounded-2xl border border-dashed border-white/10 px-8 py-16 text-center">
+              <p className="text-sm text-muted-foreground">
+                Nenhum capítulo encontrado nesta categoria.
+              </p>
             </div>
           )}
         </div>
