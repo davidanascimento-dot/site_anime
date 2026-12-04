@@ -1,10 +1,17 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  ArrowRightLeft,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  ScrollText,
+} from "lucide-react";
 import { getChapterPages, getChapters } from "@/lib/manga.functions";
-import { useSettings, saveProgress } from "@/lib/local-store";
+import { saveProgress, useSettings, type ReadingMode } from "@/lib/local-store";
 import { languageBadge } from "@/lib/format";
 
 function langLabel(language: string): string {
@@ -14,6 +21,16 @@ function langLabel(language: string): string {
   if (language === "es" || language === "es-la") return "ES";
   return language.toUpperCase();
 }
+
+const MODE_OPTIONS: Array<{
+  id: ReadingMode;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "standard", label: "Padrão", Icon: BookOpen },
+  { id: "rtl", label: "Direita para esquerda", Icon: ArrowRightLeft },
+  { id: "webtoon", label: "Webtoon", Icon: ScrollText },
+];
 
 export const Route = createFileRoute("/read/$chapterId")({
   validateSearch: (
@@ -40,9 +57,13 @@ function Reader() {
   const { chapterId } = Route.useParams();
   const { m, cover, title } = Route.useSearch();
   const navigate = useNavigate();
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const fetchPages = useServerFn(getChapterPages);
   const fetchChapters = useServerFn(getChapters);
+
+  const [modeOpen, setModeOpen] = useState(false);
+  const [draftMode, setDraftMode] = useState<ReadingMode>(settings.readingMode);
+  const [pageIndex, setPageIndex] = useState(0);
 
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["pages", chapterId],
@@ -68,6 +89,7 @@ function Reader() {
   const current = index >= 0 ? (list[index] ?? null) : null;
   const previous = chapters?.previous ?? null;
   const next = chapters?.next ?? null;
+  const pages = data?.pages ?? [];
 
   useEffect(() => {
     if (!mangaId || !data) return;
@@ -93,6 +115,7 @@ function Reader() {
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    setPageIndex(0);
   }, [chapterId]);
 
   useEffect(() => {
@@ -107,9 +130,58 @@ function Reader() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+  useEffect(() => {
+    if (!modeOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setModeOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modeOpen]);
+
   function go(id: string) {
     navigate({ to: "/read/$chapterId", params: { chapterId: id }, search: { m: mangaId, cover, title } });
   }
+
+  function openMode() {
+    setDraftMode(settings.readingMode);
+    setModeOpen(true);
+  }
+
+  function applyMode() {
+    update({ readingMode: draftMode });
+    setModeOpen(false);
+  }
+
+  function handlePagerScroll(event: React.UIEvent<HTMLDivElement>) {
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const center = rect.left + rect.width / 2;
+    let best = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+
+    // Mede pelo centro visível: funciona igual em navegadores com scroll RTL
+    // positivo ou negativo.
+    Array.from(el.children).forEach((child, index) => {
+      const childRect = (child as HTMLElement).getBoundingClientRect();
+      const distance = Math.abs(childRect.left + childRect.width / 2 - center);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+    });
+
+    setPageIndex(best);
+  }
+
+  const isPaged = settings.readingMode === "rtl";
+  const verticalGap = settings.readingMode === "standard" ? settings.gap : false;
+  const verticalImgClass =
+    settings.readingMode === "webtoon"
+      ? "w-full"
+      : settings.fit === "full"
+        ? "mx-auto h-screen w-auto"
+        : "w-full";
 
   return (
     <div className="min-h-screen bg-background">
@@ -135,7 +207,7 @@ function Reader() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-2 py-5">
+      <main className="mx-auto max-w-3xl px-2 pb-28 pt-5">
         {isFetching && <p className="px-2 text-sm text-muted-foreground">Carregando páginas...</p>}
 
         {isError && (
@@ -169,17 +241,45 @@ function Reader() {
           </div>
         )}
 
-        <div className={`flex flex-col ${settings.gap ? "gap-2" : "gap-0"}`}>
-          {(data?.pages ?? []).map((src, pageIndex) => (
-            <img
-              key={`${chapterId}-${pageIndex}`}
-              src={src}
-              alt={`Página ${pageIndex + 1}`}
-              loading={pageIndex < 2 ? "eager" : "lazy"}
-              className={settings.fit === "full" ? "mx-auto h-screen w-auto" : "w-full"}
-            />
+        {pages.length > 0 &&
+          (isPaged ? (
+            <>
+              <div
+                dir="rtl"
+                onScroll={handlePagerScroll}
+                className="no-scrollbar flex h-[calc(100dvh-8rem)] snap-x snap-mandatory overflow-x-auto"
+              >
+                {pages.map((src, pageIdx) => (
+                  <div
+                    key={`${chapterId}-${pageIdx}`}
+                    className="flex h-full w-full shrink-0 snap-center items-center justify-center"
+                  >
+                    <img
+                      src={src}
+                      alt={`Página ${pageIdx + 1}`}
+                      loading={pageIdx < 2 ? "eager" : "lazy"}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                Página {Math.min(pageIndex + 1, pages.length)} de {pages.length}
+              </p>
+            </>
+          ) : (
+            <div className={`flex flex-col ${verticalGap ? "gap-2" : "gap-0"}`}>
+              {pages.map((src, pageIdx) => (
+                <img
+                  key={`${chapterId}-${pageIdx}`}
+                  src={src}
+                  alt={`Página ${pageIdx + 1}`}
+                  loading={pageIdx < 2 ? "eager" : "lazy"}
+                  className={verticalImgClass}
+                />
+              ))}
+            </div>
           ))}
-        </div>
 
         <nav className="mt-8 flex items-center justify-between gap-3 px-2 pb-4">
           <button
@@ -253,6 +353,68 @@ function Reader() {
           )}
         </section>
       </main>
+
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/5 bg-background/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 pb-[max(0.7rem,env(safe-area-inset-bottom))] pt-2">
+          <button
+            type="button"
+            onClick={openMode}
+            aria-label="Modo de leitura"
+            className="inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold text-foreground/80 transition hover:bg-white/5"
+          >
+            <BookOpen className="h-5 w-5" />
+            <span className="hidden sm:inline">Modo de leitura</span>
+          </button>
+          <span className="text-xs text-muted-foreground">
+            {isPaged && pages.length > 0
+              ? `${Math.min(pageIndex + 1, pages.length)} / ${pages.length}`
+              : data?.chapter
+                ? `Cap. ${data.chapter}`
+                : ""}
+          </span>
+        </div>
+      </div>
+
+      {modeOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-5 backdrop-blur-sm"
+          onClick={() => setModeOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modo de leitura"
+            className="w-full max-w-sm rounded-3xl bg-[#1b1b1b] p-5 ring-1 ring-white/10"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="text-2xl font-semibold text-white">Modo de leitura</h2>
+            <div className="mt-5 space-y-3">
+              {MODE_OPTIONS.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setDraftMode(id)}
+                  className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-4 text-left transition ${
+                    draftMode === id
+                      ? "border-white bg-white/5 text-white"
+                      : "border-white/10 text-white/80 hover:bg-white/5"
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="text-sm font-semibold">{label}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={applyMode}
+              className="mt-6 w-full rounded-2xl bg-[#e7e3e3] px-4 py-3 text-sm font-bold text-black transition hover:brightness-95"
+            >
+              Aplicar
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

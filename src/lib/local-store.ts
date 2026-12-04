@@ -28,16 +28,16 @@ export type Profile = {
   email: string;
 };
 
+export type ReadingMode = "standard" | "rtl" | "webtoon";
+
 export type Settings = {
   lang: string;
   fit: "width" | "full";
   gap: boolean;
   autoNextEpisode: boolean;
   skipIntroSeconds: number;
-  /** Prioritar leitura da direita para a esquerda (para webtoon/manhwa). */
-  priorityRightToLeft: boolean;
-  /** Formato da leitura: 'normal' ou 'webtoon'. */
-  readingFormat: "normal" | "webtoon";
+  /** Como as páginas do capítulo são exibidas. */
+  readingMode: ReadingMode;
   /** Método de troca de página. */
   pageTurningMethod: "touchCorners" | "volumeButtons" | "both";
 };
@@ -48,8 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gap: true,
   autoNextEpisode: true,
   skipIntroSeconds: 85,
-  priorityRightToLeft: false,
-  readingFormat: "normal",
+  readingMode: "standard",
   pageTurningMethod: "touchCorners",
 };
 
