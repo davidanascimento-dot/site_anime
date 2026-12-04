@@ -1295,22 +1295,37 @@ export type UpcomingChapter = {
 };
 
 export const getUpcomingChapters = createServerFn({ method: "GET" })
-  .inputValidator((input: { limit?: number; genre?: string } | undefined) => ({
+  .inputValidator((input: { limit?: number; genre?: string; query?: string } | undefined) => ({
     limit: Math.min(Math.max(input?.limit ?? 24, 1), 48),
     genre: input?.genre ?? "",
+    query: input?.query ?? "",
   }))
   .handler(async ({ data }) => {
     const path =
-      `/chapter?limit=${data.limit}&order[publishAt]=asc` +
+      `/chapter?limit=${data.limit}&order[publishAt]=desc` +
       `&translatedLanguage[]=pt-br&translatedLanguage[]=pt` +
       `&contentRating[]=safe&contentRating[]=suggestive` +
       `&includes[]=manga&includes[]=scanlation_group` +
       `&includeExternalUrl=0`;
 
-    const json = await cached(`upcoming-chapters:${data.limit}:${data.genre}`, 5 * 60 * 1000, () =>
+    const json = await cached(`upcoming-chapters:${data.limit}:${data.genre}:${data.query}`, 5 * 60 * 1000, () =>
       mdFetch(path),
     );
     const chapters = (json.data ?? []) as any[];
+
+    // Se há busca por nome de mangá, filtrar capítulos cujo título do mangá contém a busca
+    if (data.query) {
+      const q = data.query.toLowerCase();
+      const filteredChapters = chapters.filter((chapter) => {
+        const mangaRel = (chapter.relationships ?? []).find((r: Rel) => r.type === "manga");
+        if (!mangaRel?.attributes?.title) return false;
+        const titleMap = mangaRel.attributes.title as Record<string, string>;
+        const title = Object.values(titleMap).join(" ").toLowerCase();
+        return title.includes(q);
+      });
+      chapters.length = 0;
+      chapters.push(...filteredChapters);
+    }
 
     const mangaIds = [
       ...new Set(

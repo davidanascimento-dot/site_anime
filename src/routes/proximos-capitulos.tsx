@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Search } from "lucide-react";
 import { getUpcomingChapters } from "@/lib/manga.functions";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/proximos-capitulos")({
       { title: "Próximos capítulos — Tomato" },
       {
         name: "description",
-        content: "Confira os próximos capítulos de mangás prestes a serem lançados, filtrados por categoria.",
+        content: "Confira os capítulos mais recentes de mangás, filtrados por categoria e busca por nome.",
       },
       { property: "og:title", content: "Próximos capítulos — Tomato" },
       { property: "og:type", content: "website" },
@@ -41,11 +41,18 @@ function ProximosCapitulos() {
   const fetchUpcoming = useServerFn(getUpcomingChapters);
   const navigate = useNavigate();
   const [category, setCategory] = useState<string>("all");
+  const [searchTerm, setSearchTerm] = useState<string>("");
 
   const upcomingQuery = useQuery({
-    queryKey: ["upcoming-chapters", category],
+    queryKey: ["upcoming-chapters", category, searchTerm],
     queryFn: () =>
-      fetchUpcoming({ data: { limit: 48, genre: category === "all" ? "" : CATEGORIES.find((c) => c.id === category)?.genre ?? "" } }),
+      fetchUpcoming({
+        data: {
+          limit: 48,
+          genre: category === "all" ? "" : CATEGORIES.find((c) => c.id === category)?.genre ?? "",
+          query: searchTerm,
+        },
+      }),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -55,15 +62,22 @@ function ProximosCapitulos() {
     <div className="flex min-h-screen flex-col bg-background">
       <AppHeader
         back={{ to: "/" }}
-        search={{ value: "", onChange: () => {}, onSubmit: () => {}, placeholder: "Buscar" }}
+        search={{
+          value: searchTerm,
+          onChange: setSearchTerm,
+          onSubmit: () => {},
+          placeholder: "Buscar mangá ou capítulo...",
+        }}
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10 pt-5">
         <div className="flex items-center justify-between mb-4">
-          <h1 className="text-3xl font-black tracking-tight">Próximos capítulos</h1>
-          <p className="text-sm text-muted-foreground">
-            {items.length} capítulo{items.length !== 1 ? "s" : ""} agendado{items.length !== 1 ? "s" : ""}
-          </p>
+          <div>
+            <h1 className="text-3xl font-black tracking-tight">Próximos capítulos</h1>
+            <p className="text-sm text-muted-foreground">
+              {items.length} capítulo{items.length !== 1 ? "s" : ""} encontrado{items.length !== 1 ? "s" : ""}
+            </p>
+          </div>
         </div>
 
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 mb-6">
@@ -117,11 +131,14 @@ function ProximosCapitulos() {
               <p className="mt-1 line-clamp-1 text-[12px] font-semibold text-foreground/95 truncate">
                 {chapter.mangaTitle}
               </p>
-              <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground truncate">
-                {chapter.group ?? chapter.source}
-              </p>
+              {chapter.mangaDescription && (
+                <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground truncate">
+                  {chapter.mangaDescription.slice(0, 80)}
+                </p>
+              )}
               <p className="mt-0.5 line-clamp-1 text-[11px] text-primary font-medium truncate">
                 {chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleDateString("pt-BR") : ""}
+                {chapter.group ? ` · ${chapter.group}` : ""}
               </p>
             </Link>
           ))}
