@@ -236,16 +236,28 @@ export function MangaBrowser({ term }: { term: string }) {
                   style={{ backgroundColor: item.color }}
                 >
                   <div
-                    className="relative aspect-[2/1] overflow-hidden rounded-xl p-0"
+                    className="relative aspect-[2/1] overflow-hidden rounded-xl p-0 flex items-center"
                     style={{ backgroundColor: item.color }}
                   >
-                    {/* Gradiente de transição entre a cor do fundo e a imagem */}
+                    {/* Gradiente de transição com blur entre a cor do fundo e a imagem */}
                     <span
                       className="pointer-events-none absolute inset-0"
                       style={{
-                        backgroundImage: `linear-gradient(90deg, ${item.color}e6 0%, ${item.color}66 75%, transparent 100%)`,
+                        backgroundImage: `linear-gradient(90deg, ${item.color}e6 0%, ${item.color}66 60%, transparent 100%)`,
+                        backdropFilter: "blur(16px)",
+                        WebkitBackdropFilter: "blur(16px)",
                       }}
                     />
+                    {/* Blur extra na borda esquerda da imagem para suavizar a transição */}
+                    <span
+                      className="pointer-events-none absolute right-[40%] top-0 h-full w-[8%]"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 0%, ${item.color}aa 100%)`,
+                        backdropFilter: "blur(20px)",
+                        WebkitBackdropFilter: "blur(20px)",
+                      }}
+                    />
+                    {/* Blur suave na borda esquerda da imagem */}
                     {cover ? (
                       <div
                         className="absolute right-0 top-0 h-full w-[55%] opacity-95 transition duration-300 group-hover:scale-105"
@@ -257,7 +269,8 @@ export function MangaBrowser({ term }: { term: string }) {
                         }}
                       />
                     ) : null}
-                    <span className="relative z-10 pl-4 text-2xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+                    {/* Texto centralizado verticalmente à esquerda */}
+                    <span className="relative z-10 pl-5 text-2xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
                       {item.label}
                     </span>
                   </div>
