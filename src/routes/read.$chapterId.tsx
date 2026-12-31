@@ -1,5 +1,4 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -10,7 +9,7 @@ import {
   ScrollText,
   X,
 } from "lucide-react";
-import { getChapterPages, getChapters } from "@/lib/manga.functions";
+import { getChapterPages, getMangaChapters } from "@/lib/manga.api";
 import { saveProgress, useSettings, type ReadingMode } from "@/lib/local-store";
 import { languageBadge } from "@/lib/format";
 
@@ -58,8 +57,6 @@ function Reader() {
   const { m, cover, title } = Route.useSearch();
   const navigate = useNavigate();
   const { settings, update } = useSettings();
-  const fetchPages = useServerFn(getChapterPages);
-  const fetchChapters = useServerFn(getChapters);
 
   const [modeOpen, setModeOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<ReadingMode>(settings.readingMode);
@@ -72,7 +69,7 @@ function Reader() {
 
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["pages", chapterId],
-    queryFn: () => fetchPages({ data: { chapterId } }),
+    queryFn: () => getChapterPages(chapterId),
   });
 
   // A lista é montada a partir do próprio capítulo, sem depender do parâmetro
@@ -84,7 +81,7 @@ function Reader() {
     refetch: refetchChapters,
   } = useQuery({
     queryKey: ["chapters", "by-chapter", chapterId, m ?? ""],
-    queryFn: () => fetchChapters({ data: m ? { chapterId, id: m } : { chapterId } }),
+    queryFn: () => getMangaChapters(m ?? ""),
     staleTime: 300_000,
   });
 

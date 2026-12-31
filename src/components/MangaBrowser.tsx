@@ -1,8 +1,7 @@
-import { useServerFn } from "@tanstack/react-start";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import { searchManga, getCategoryCovers } from "@/lib/manga.functions";
+import { searchManga, getCategoryCovers } from "@/lib/manga.api";
 import { PosterCard, PosterSkeleton } from "@/components/MediaCards";
 
 type BrowseTab = "tudo" | "mangas";
@@ -123,12 +122,9 @@ export function MangaBrowser({ term }: { term: string }) {
   const query = useDebounced(term);
   const searching = query.trim().length > 0;
 
-  const fetchManga = useServerFn(searchManga);
-  const fetchCategoryCovers = useServerFn(getCategoryCovers);
-
   const coversQuery = useQuery({
     queryKey: ["category-covers"],
-    queryFn: () => fetchCategoryCovers({ data: {} }),
+    queryFn: () => getCategoryCovers(),
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000,
     enabled: !searching && !category,
@@ -146,13 +142,11 @@ export function MangaBrowser({ term }: { term: string }) {
   const mangaQuery = useQuery({
     queryKey: ["browse-manga", query, category?.id ?? "", page],
     queryFn: () =>
-      fetchManga({
-        data: {
-          query,
-          offset: page * LIMIT,
-          limit: LIMIT,
-          genres: category?.mangaGenre ? [category.mangaGenre] : [],
-        },
+      searchManga({
+        query,
+        offset: page * LIMIT,
+        limit: LIMIT,
+        genres: category?.mangaGenre ? [category.mangaGenre] : [],
       }),
     enabled: searching || category !== null,
     placeholderData: keepPreviousData,

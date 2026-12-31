@@ -1,9 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, Search } from "lucide-react";
-import { getUpcomingChapters } from "@/lib/manga.functions";
+import { getUpcomingChapters } from "@/lib/manga.api";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import { PosterCard } from "@/components/MediaCards";
@@ -38,7 +37,6 @@ export const Route = createFileRoute("/proximos-capitulos")({
 });
 
 function ProximosCapitulos() {
-  const fetchUpcoming = useServerFn(getUpcomingChapters);
   const navigate = useNavigate();
   const [category, setCategory] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -46,12 +44,10 @@ function ProximosCapitulos() {
   const upcomingQuery = useQuery({
     queryKey: ["upcoming-chapters", category, searchTerm],
     queryFn: () =>
-      fetchUpcoming({
-        data: {
-          limit: 48,
-          genre: category === "all" ? "" : CATEGORIES.find((c) => c.id === category)?.genre ?? "",
-          query: searchTerm,
-        },
+      getUpcomingChapters({
+        limit: 48,
+        genre: category === "all" ? "" : CATEGORIES.find((c) => c.id === category)?.genre ?? "",
+        query: searchTerm,
       }),
     staleTime: 5 * 60 * 1000,
   });

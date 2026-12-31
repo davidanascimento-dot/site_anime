@@ -1,8 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { searchManga, getLatestChapters } from "@/lib/manga.functions";
+import { searchManga, getLatestChapters } from "@/lib/manga.api";
 import { useProgress } from "@/lib/local-store";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
@@ -36,7 +35,6 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const fetchManga = useServerFn(searchManga);
   const progress = useProgress();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
@@ -44,42 +42,41 @@ function Home() {
   const mangaTrending = useQuery({
     queryKey: ["home", "manga", "trending"],
     queryFn: () =>
-      fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
+      searchManga({ query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] }),
     staleTime: 600_000,
   });
 
   const mangaNew = useQuery({
     queryKey: ["home", "manga", "new"],
     queryFn: () =>
-      fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
+      searchManga({ query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] }),
     staleTime: 600_000,
   });
 
   const mangaYear = useQuery({
     queryKey: ["home", "manga", "year"],
     queryFn: () =>
-      fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
+      searchManga({ query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] }),
     staleTime: 600_000,
   });
 
   const mangaComedy = useQuery({
     queryKey: ["home", "manga", "comedy"],
     queryFn: () =>
-      fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
+      searchManga({ query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] }),
     staleTime: 600_000,
   });
 
   const mangaRomance = useQuery({
     queryKey: ["home", "manga", "romance"],
     queryFn: () =>
-      fetchManga({ data: { query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] } }),
+      searchManga({ query: "", offset: 0, limit: 12, ratings: ["safe", "suggestive", "erotica"] }),
     staleTime: 600_000,
   });
 
-  const latestChapters = useServerFn(getLatestChapters);
   const latestChaptersQuery = useQuery({
     queryKey: ["home", "latest-chapters"],
-    queryFn: () => latestChapters({ data: { limit: 12 } }),
+    queryFn: () => getLatestChapters(12),
     staleTime: 5 * 60 * 1000,
   });
 

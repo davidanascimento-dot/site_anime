@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
@@ -10,7 +9,7 @@ import {
   Play,
   Search,
 } from "lucide-react";
-import { getManga, getChapters } from "@/lib/manga.functions";
+import { getMangaById, getMangaChapters } from "@/lib/manga.api";
 import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
@@ -41,8 +40,6 @@ type Tab = "details" | "chapters";
 
 function MangaPage() {
   const { id } = Route.useParams();
-  const fetchManga = useServerFn(getManga);
-  const fetchChapters = useServerFn(getChapters);
   const progress = useProgress();
   const { isFavorite, toggle } = useFavorites();
 
@@ -54,7 +51,7 @@ function MangaPage() {
 
   const { data: manga } = useQuery({
     queryKey: ["manga", id],
-    queryFn: () => fetchManga({ data: { id } }),
+    queryFn: () => getMangaById(id),
   });
   const {
     data: chapters,
@@ -63,7 +60,7 @@ function MangaPage() {
     refetch,
   } = useQuery({
     queryKey: ["chapters", id, "portuguese", "v2"],
-    queryFn: () => fetchChapters({ data: { id } }),
+    queryFn: () => getMangaChapters(id),
     staleTime: 300_000,
   });
 
