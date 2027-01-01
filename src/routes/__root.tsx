@@ -4,7 +4,6 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
-  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -12,7 +11,6 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { AiBubble } from "@/components/AiBubble";
 
 function NotFoundComponent() {
   return (
@@ -127,12 +125,6 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const location = useRouterState({ select: (s) => s.location });
-  const pathname = location.pathname;
-  const readMatch = /^\/read\/([^/]+)/.exec(pathname);
-  const chapterId = readMatch?.[1] ? decodeURIComponent(readMatch[1]) : "";
-  const searchRecord = location.search as Record<string, unknown> | undefined;
-  const mangaId = typeof searchRecord?.["m"] === "string" ? searchRecord["m"] : "";
 
   // Recuperação de deploy: se o HTML em cache apontar para um chunk antigo
   // que já não existe mais (404), recarregamos uma única vez para pegar o
@@ -180,8 +172,6 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      {/* Bolha flutuante do Tomate IA — presente em todas as páginas do site. */}
-      <AiBubble mangaId={mangaId} chapterId={chapterId} />
     </QueryClientProvider>
   );
 }
