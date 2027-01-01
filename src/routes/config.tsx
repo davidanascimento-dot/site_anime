@@ -11,7 +11,6 @@ import {
 import { BottomNav } from "@/components/BottomNav";
 import { AppHeader } from "@/components/AppHeader";
 import { useProfile, useSettings } from "@/lib/local-store";
-import { AiBubble } from "@/components/AiBubble";
 
 export const Route = createFileRoute("/config")({
   head: () => ({
@@ -205,7 +204,6 @@ function ConfigPage() {
         </p>
       </main>
 
-      <AiBubble mangaId="" chapterId="" />
       <BottomNav />
     </div>
   );

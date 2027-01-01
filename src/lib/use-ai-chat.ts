@@ -1,192 +1,336 @@
 import { createServerFn } from "@tanstack/react-start";
-import { AiModelId, AiModel, AI_MODELS, isModelAvailable, ACTIVE_MODELS } from "./ai-config";
+import {
+  FAILOVER_TARGETS,
+  SYSTEM_PROMPT,
+  type AiProviderName,
+  type FailoverTarget,
+} from "./ai-config";
 
 type AiMessage = {
   role: "system" | "user" | "assistant";
   content: string;
 };
 
-type AiResponse = {
-  sucesso: boolean;
-  resposta?: string;
-  modeloUsado?: AiModelId;
-  erro?: string;
+type ChatTurn = {
+  role: "user" | "assistant";
+  content: string;
 };
 
-/**
- * Envia uma mensagem para o modelo de IA com fallback automático.
- * Tenta os modelos em ordem até obter uma resposta ou esgotar todas as opções.
- */
-async function enviarComFallback(
-  mensagem: string,
-  historico: AiMessage[] = [],
-  modelos: AiModelId[] = ACTIVE_MODELS,
-): Promise<AiResponse> {
-  const sistema: AiMessage = {
-    role: "system",
-    content: "Você é um assistente útil para um aplicativo de leitura de mangás. Ajude os usuários a encontrar mangás, capítulos, dar recomendações e responder perguntas sobre o que estão lendo. Seja conciso e útil.",
-  };
+type Secrets = {
+  nvidia?: string;
+  openrouter?: string;
+  google?: string;
+  cloudflareAccountId?: string;
+  cloudflareKey?: string;
+};
 
-  const todasMensagens = [sistema, ...historico, { role: "user", content: mensagem }];
-
-  // Tenta cada modelo na ordem
-  for (let i = 0; i < modelos.length; i++) {
-    const modelId = modelos[i];
-    const model = AI_MODELS[modelId];
-
-    if (!model || !model.ativo) continue;
-
-    try {
-      const response = await fetchModel(modelId, model, todasMensagens);
-      if (response.ok && response.resposta) {
-        return {
-          sucesso: true,
-          resposta: response.resposta,
-          modeloUsado: modelId,
-        };
-      }
-    } catch (error) {
-      // Continuar para o próximo modelo no fallback
-      console.warn(`Modelo ${modelId} falhou, tentando próximo...`, error);
-    }
-  }
-
-  // Se nenhum modelo remoto funcionou, tente resposta local
-  return {
-    sucesso: false,
-    erro: "Não foi possível obter uma resposta da IA. Todos os modelos estão indisporos.",
-    modeloUsado: "local",
-  };
+function env(name: string): string | undefined {
+  return typeof process !== "undefined" ? process.env[name] : undefined;
 }
 
 /**
- * Faz a chamada para um modelo específico usando a API correta.
+ * Carrega as chaves dos provedores.
+ * 1) Variáveis de ambiente (produção / Vercel).
+ * 2) Arquivos locais do failover (~/.config/opencode), quando o site roda
+ *    na máquina que tem o OpenCode configurado.
+ * As chaves ficam sempre no servidor — nunca são enviadas ao navegador.
  */
-async function fetchModel(
-  modelId: AiModelId,
-  model: AiModel,
-  mensagens: AiMessage[],
-): Promise<{ ok: boolean; resposta?: string }> {
-  switch (modelId) {
-    case "primary": {
-      const apiKey = model.chave;
-      if (!apiKey) throw new Error("Chave API não configurada para modelo primary");
+async function loadSecrets(): Promise<Secrets> {
+  const secrets: Secrets = {
+    nvidia: env("NVIDIA_API_KEY"),
+    openrouter: env("OPENROUTER_API_KEY"),
+    google: env("GOOGLE_API_KEY") ?? env("GEMINI_API_KEY"),
+    cloudflareAccountId: env("CLOUDFLARE_ACCOUNT_ID"),
+    cloudflareKey: env("CLOUDFLARE_API_KEY"),
+  };
 
-      const response = await fetch(model.endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: modelId,
-          max_tokens: 1000,
-          temperature: 0.7,
-          messages: mensagens.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-        }),
-        timeout: model.timeoutMs,
-      });
+  try {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = path.join(os.homedir(), ".config", "opencode");
 
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`HTTP ${response.status}: ${text}`);
-      }
-
-      const data = await response.json();
-      const texto = data?.content?.[0]?.text;
-      return { ok: true, resposta: texto };
+    const keysPath = path.join(dir, "failover-keys.json");
+    if (fs.existsSync(keysPath)) {
+      const keys = JSON.parse(fs.readFileSync(keysPath, "utf8")) as {
+        nvidia?: { key?: string };
+        google?: { key?: string };
+      };
+      secrets.nvidia ||= keys.nvidia?.key;
+      secrets.google ||= keys.google?.key;
     }
 
-    case "secondary": {
-      const apiKey = model.chave;
-      if (!apiKey) throw new Error("Chave API não configurada para modelo secondary");
+    const cfgPath = path.join(dir, "opencode.json");
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as {
+        providers?: {
+          "openrouter-free"?: { settings?: { apiKey?: string } };
+          cloudflare?: { settings?: { accountId?: string; apiKey?: string } };
+        };
+      };
+      secrets.openrouter ||= cfg.providers?.["openrouter-free"]?.settings?.apiKey;
+      secrets.cloudflareAccountId ||= cfg.providers?.cloudflare?.settings?.accountId;
+      secrets.cloudflareKey ||= cfg.providers?.cloudflare?.settings?.apiKey;
+    }
+  } catch {
+    // Sem arquivos locais (ex.: Vercel): segue só com variáveis de ambiente.
+  }
 
-      const response = await fetch(model.endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: mensagens.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          temperature: 0.7,
-        }),
-        timeout: model.timeoutMs,
-      });
+  return secrets;
+}
 
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`HTTP ${response.status}: ${text}`);
-      }
+/**
+ * Descobre a URL do gateway local de failover, se estiver disponível.
+ * O gateway sobe em 127.0.0.1:<porta aleatória> e grava a porta em
+ * ~/.config/opencode/failover-status.json.
+ */
+async function findLocalGatewayUrl(): Promise<string | null> {
+  const configured = env("FAILOVER_GATEWAY_URL");
+  if (configured) return configured.replace(/\/$/, "");
 
-      const data = await response.json();
-      const texto = data?.choices?.[0]?.message?.content;
-      return { ok: true, resposta: texto };
+  // Na Vercel (ou outro host remoto) não existe gateway local.
+  if (env("VERCEL") || env("AWS_LAMBDA_FUNCTION_NAME") || env("NETLIFY")) return null;
+
+  try {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const statusPath = path.join(os.homedir(), ".config", "opencode", "failover-status.json");
+    if (!fs.existsSync(statusPath)) return null;
+    const status = JSON.parse(fs.readFileSync(statusPath, "utf8")) as { port?: number };
+    const port = Number(status?.port);
+    if (!Number.isFinite(port) || port <= 0) return null;
+    return `http://127.0.0.1:${port}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Usa o gateway local de failover (OpenAI-compatible) — ele já aplica a
+ * cadeia "auto" com circuit breaker e cooldown entre os modelos grátis.
+ */
+async function callGateway(
+  baseUrl: string,
+  messages: AiMessage[],
+): Promise<{ resposta: string; modelo: string } | null> {
+  try {
+    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "auto",
+        stream: false,
+        temperature: 0.7,
+        max_tokens: 1024,
+        messages,
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = json?.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text.trim()) return null;
+
+    const targetId = res.headers.get("x-failover-target") ?? "";
+    const target = FAILOVER_TARGETS.find((t) => t.id === targetId);
+    return { resposta: text.trim(), modelo: target?.label ?? "Failover Auto" };
+  } catch {
+    return null;
+  }
+}
+
+function providerRequest(
+  provider: AiProviderName,
+  secrets: Secrets,
+): { url: string; headers: Record<string, string> } | null {
+  if (provider === "nvidia") {
+    if (!secrets.nvidia) return null;
+    return {
+      url: "https://integrate.api.nvidia.com/v1/chat/completions",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secrets.nvidia}`,
+      },
+    };
+  }
+  if (provider === "openrouter") {
+    if (!secrets.openrouter) return null;
+    return {
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secrets.openrouter}`,
+        "HTTP-Referer": "https://mangahub.local",
+        "X-Title": "Tomato IA",
+      },
+    };
+  }
+  if (provider === "google") {
+    if (!secrets.google) return null;
+    return {
+      url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secrets.google}`,
+      },
+    };
+  }
+  if (provider === "cloudflare") {
+    if (!secrets.cloudflareAccountId || !secrets.cloudflareKey) return null;
+    return {
+      url: `https://api.cloudflare.com/client/v4/accounts/${secrets.cloudflareAccountId}/ai/v1/chat/completions`,
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secrets.cloudflareKey}`,
+      },
+    };
+  }
+  return null;
+}
+
+async function callTarget(
+  target: FailoverTarget,
+  secrets: Secrets,
+  messages: AiMessage[],
+): Promise<string | null> {
+  const request = providerRequest(target.provider, secrets);
+  if (!request) return null;
+
+  try {
+    const res = await fetch(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify({
+        model: target.model,
+        stream: false,
+        temperature: 0.7,
+        max_tokens: 1024,
+        messages,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: unknown;
+    };
+    if (json?.error) return null;
+    const text = json?.choices?.[0]?.message?.content;
+    return typeof text === "string" && text.trim() ? text.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Failover direto nos provedores (mesma cadeia "auto" do plugin local).
+ * Usado quando o gateway local não está disponível (ex.: na Vercel).
+ */
+async function callDirectFailover(
+  messages: AiMessage[],
+  secrets: Secrets,
+): Promise<{ resposta: string; modelo: string } | null> {
+  for (const target of FAILOVER_TARGETS) {
+    const resposta = await callTarget(target, secrets, messages);
+    if (resposta) return { resposta, modelo: target.label };
+  }
+  return null;
+}
+
+function buildMessages(
+  mensagem: string,
+  historico: ChatTurn[],
+  contexto: { mangaId: string; chapterId: string },
+): AiMessage[] {
+  let system = SYSTEM_PROMPT;
+  if (contexto.mangaId || contexto.chapterId) {
+    const partes: string[] = [];
+    if (contexto.mangaId) partes.push(`mangaId=${contexto.mangaId}`);
+    if (contexto.chapterId) partes.push(`chapterId=${contexto.chapterId}`);
+    system += `\n\nContexto atual do usuário no site: ${partes.join(", ")}. Use isso para personalizar a resposta quando fizer sentido.`;
+  }
+  return [
+    { role: "system", content: system },
+    ...historico.map((m) => ({ role: m.role, content: m.content }) as AiMessage),
+    { role: "user", content: mensagem },
+  ];
+}
+
+/**
+ * Server function do chat de IA.
+ * Ordem: gateway local de failover → failover direto (NVIDIA/OpenRouter/
+ * Cloudflare/Google) → resposta de indisponibilidade.
+ */
+export const aiChat = createServerFn({ method: "POST" })
+  .inputValidator(
+    (input: {
+      mensagem?: string;
+      historico?: Array<{ role?: string; content?: string }>;
+      contexto?: { mangaId?: string; chapterId?: string };
+    }) => ({
+      mensagem: String(input?.mensagem ?? "").trim().slice(0, 2000),
+      historico: (Array.isArray(input?.historico) ? input.historico : [])
+        .filter(
+          (m): m is { role: string; content: string } =>
+            !!m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string" &&
+            m.content.trim().length > 0,
+        )
+        .slice(-10)
+        .map((m) => ({
+          role: m.role as ChatTurn["role"],
+          content: m.content.slice(0, 2000),
+        })),
+      contexto: {
+        mangaId: typeof input?.contexto?.mangaId === "string" ? input.contexto.mangaId.slice(0, 80) : "",
+        chapterId:
+          typeof input?.contexto?.chapterId === "string"
+            ? input.contexto.chapterId.slice(0, 160)
+            : "",
+      },
+    }),
+  )
+  .handler(async ({ data }) => {
+    if (!data.mensagem) {
+      return { sucesso: false as const, erro: "Digite uma mensagem para o Tomate IA." };
     }
 
-    case "tertiary": {
-      const apiKey = model.chave;
-      if (!apiKey) throw new Error("Chave API não configurada para modelo tertiary");
+    const messages = buildMessages(data.mensagem, data.historico, data.contexto);
 
-      const endpoint = `${model.endpoint}?key=${apiKey}`;
-
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          contents: mensagens.map((m) => ({
-            role: m.role === "assistant" ? "model" : m.role,
-            parts: [{ text: m.content }],
-          })),
-        }),
-        timeout: model.timeoutMs,
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`HTTP ${response.status}: ${text}`);
+    // 1) Gateway local do failover (quando rodando na máquina local)
+    const gatewayUrl = await findLocalGatewayUrl();
+    if (gatewayUrl) {
+      const viaGateway = await callGateway(gatewayUrl, messages);
+      if (viaGateway) {
+        return {
+          sucesso: true as const,
+          resposta: viaGateway.resposta,
+          modelo: viaGateway.modelo,
+        };
       }
-
-      const data = await response.json();
-      const texto = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      return { ok: true, resposta: texto };
     }
 
-    case "local": {
-      // Simula uma resposta local baseada no contexto
+    // 2) Failover direto nos provedores configurados
+    const secrets = await loadSecrets();
+    const direct = await callDirectFailover(messages, secrets);
+    if (direct) {
       return {
-        ok: true,
-        resposta: "Esta é uma resposta local simulada. Para usar modelos reais, configure as chaves de API nas configurações.",
+        sucesso: true as const,
+        resposta: direct.resposta,
+        modelo: direct.modelo,
       };
     }
 
-    default:
-      throw new Error(`Modelo desconhecido: ${modelId}`);
-  }
-}
-
-/**
- * Hook server-side para consultas de IA com fallback automático.
- */
-export const aiChat = createServerFn({ method: "POST" })
-  .handler(async ({ data }: { mensagem: string }) => {
-    const { sucesso, resposta, modeloUsado, erro } = await enviarComFallback(
-      data.mensagem,
-      data.historico,
-    );
-
-    if (sucesso) {
-      return { sucesso: true, resposta, modelo: modeloUsado };
-    }
-    return { sucesso: false, erro };
+    // 3) Nenhum modelo disponível
+    return {
+      sucesso: false as const,
+      erro:
+        "Todos os modelos de IA estão indisponíveis no momento (ou sem chaves configuradas). Tente novamente em instantes.",
+    };
   });
