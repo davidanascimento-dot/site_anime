@@ -13,6 +13,7 @@ import {
   Row,
   WideProgressCard,
 } from "@/components/MediaCards";
+import { AiBubble } from "@/components/AiBubble";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -268,6 +269,7 @@ function Home() {
         </main>
       </div>
 
+      <AiBubble mangaId="" chapterId="" />
       <BottomNav />
     </div>
   );

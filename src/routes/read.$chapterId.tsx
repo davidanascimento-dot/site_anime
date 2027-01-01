@@ -13,6 +13,7 @@ import {
 import { getChapterPages, getChapters } from "@/lib/manga.functions";
 import { saveProgress, useSettings, type ReadingMode } from "@/lib/local-store";
 import { languageBadge } from "@/lib/format";
+import { AiBubble } from "@/components/AiBubble";
 
 function langLabel(language: string): string {
   if (language === "pt-br") return "PT-BR";
@@ -546,6 +547,8 @@ function Reader() {
           </div>
         </div>
       ) : null}
+
+      <AiBubble mangaId={mangaId ?? ""} chapterId={chapterId ?? ""} />
     </div>
   );
 }

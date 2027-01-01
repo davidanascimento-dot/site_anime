@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { MangaBrowser } from "@/components/MangaBrowser";
 import { BottomNav } from "@/components/BottomNav";
 import { AppHeader } from "@/components/AppHeader";
+import { AiBubble } from "@/components/AiBubble";
 
 export const Route = createFileRoute("/mangas")({
   validateSearch: (search: Record<string, unknown>): { q?: string | undefined } => ({
@@ -62,6 +63,7 @@ function MangasPage() {
         <MangaBrowser term={term} />
       </main>
 
+      <AiBubble mangaId="" chapterId="" />
       <BottomNav />
     </div>
   );

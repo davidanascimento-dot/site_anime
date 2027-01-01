@@ -4,6 +4,7 @@ import { Heart } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
 import { AppHeader } from "@/components/AppHeader";
 import { useFavorites } from "@/lib/local-store";
+import { AiBubble } from "@/components/AiBubble";
 
 export const Route = createFileRoute("/favoritos")({
   head: () => ({
@@ -85,6 +86,7 @@ function FavoritesPage() {
         </ul>
       </main>
 
+      <AiBubble mangaId="" chapterId="" />
       <BottomNav />
     </div>
   );
