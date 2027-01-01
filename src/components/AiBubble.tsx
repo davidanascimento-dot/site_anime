@@ -4,39 +4,14 @@ import { aiChat } from "@/lib/use-ai-chat";
 import { SUGGESTIONS } from "@/lib/ai-config";
 import { X, Send, Trash2 } from "lucide-react";
 
-// Tomate verde — mascote do assistente IA
-const GreenTomatoIcon = ({ className = "h-7 w-7" }: { className?: string }) => (
-  <svg viewBox="0 0 64 64" className={className} fill="none" aria-hidden="true">
-    {/* Corpo do tomate verde */}
-    <ellipse cx="32" cy="37" rx="22" ry="20" fill="#4ade80" />
-    <ellipse cx="32" cy="37" rx="22" ry="20" fill="url(#tomatoShade)" />
-    {/* Folhas/ramo */}
-    <path
-      d="M32 17c-2-5-8-7-12-7 3 3 4 6 6 8-4-1-9 0-13 2 5 0 9 2 12 4 2-3 4-5 7-7z"
-      fill="#16a34a"
-    />
-    <path
-      d="M32 17c2-5 8-7 12-7-3 3-4 6-6 8 4-1 9 0 13 2-5 0-9 2-12 4-2-3-4-5-7-7z"
-      fill="#22c55e"
-    />
-    <path d="M32 14c0-4 1-7 3-9-1 4-1 7-1 10z" fill="#15803d" />
-    {/* Rostinho */}
-    <circle cx="24" cy="36" r="2.2" fill="#14532d" />
-    <circle cx="40" cy="36" r="2.2" fill="#14532d" />
-    <path
-      d="M25 44c2 3 5 4 7 4s5-1 7-4"
-      stroke="#14532d"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-    />
-    <defs>
-      <radialGradient id="tomatoShade" cx="0.35" cy="0.3" r="0.9">
-        <stop offset="0%" stopColor="#86efac" stopOpacity="0.9" />
-        <stop offset="55%" stopColor="#4ade80" stopOpacity="0" />
-        <stop offset="100%" stopColor="#166534" stopOpacity="0.35" />
-      </radialGradient>
-    </defs>
-  </svg>
+// Tomate verde — mascote oficial do assistente IA (imagem do site)
+const TomatoMascot = ({ className = "h-7 w-7" }: { className?: string }) => (
+  <img
+    src="/logo_reverse.jpeg"
+    alt="Tomate IA"
+    draggable={false}
+    className={`${className} rounded-full object-cover`}
+  />
 );
 
 interface AiBubbleProps {
@@ -133,7 +108,7 @@ export function AiBubble({ mangaId, chapterId }: AiBubbleProps) {
         aria-label="Abrir assistente de IA"
         className="fixed bottom-5 right-5 z-50 grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-green-400 to-green-600 shadow-[0_8px_30px_rgba(34,197,94,0.45)] ring-2 ring-green-300/40 transition hover:scale-105 active:scale-95"
       >
-        <GreenTomatoIcon className="h-9 w-9" />
+        <TomatoMascot className="h-12 w-12" />
         <span className="absolute -top-1 -right-1 flex h-4 w-4">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-300 opacity-60" />
           <span className="relative inline-flex h-4 w-4 rounded-full bg-green-400" />
@@ -155,7 +130,7 @@ export function AiBubble({ mangaId, chapterId }: AiBubbleProps) {
       {/* Cabeçalho */}
       <div className="flex items-center gap-3 border-b border-green-400/15 bg-gradient-to-r from-green-500/15 to-emerald-500/5 px-4 py-3">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-green-500/20 ring-1 ring-green-400/30">
-          <GreenTomatoIcon className="h-7 w-7" />
+          <TomatoMascot className="h-7 w-7" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-bold text-foreground">Tomate IA</h2>
@@ -188,7 +163,7 @@ export function AiBubble({ mangaId, chapterId }: AiBubbleProps) {
       <div ref={listaRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
         {mensagens.length === 0 && !digitando && (
           <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <GreenTomatoIcon className="h-12 w-12 opacity-90" />
+            <TomatoMascot className="h-14 w-14 opacity-90" />
             <p className="text-sm font-semibold text-foreground">Olá! Eu sou o Tomate IA.</p>
             <p className="max-w-[240px] text-xs text-muted-foreground">
               Pergunte sobre mangás, capítulos ou peça recomendações.
